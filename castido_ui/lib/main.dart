@@ -6,8 +6,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+void main() {
+  runApp(const CastidoOSApp());
+}
 
-// --- CASTIDO 2.0 ZERO-DEPENDENCY RECURSIVE MATH PARSER ---
+// --- 1. RECURSIVE ZERO-DEPENDENCY MATH PARSER ---
 class CastidoMathEngine {
   final String input;
   final Map<String, double> vars;
@@ -43,7 +46,6 @@ class CastidoMathEngine {
       final op = input[_pos];
       if (op == '*') { _pos++; v *= _parseFactor(); }
       else if (op == '/') {
-        _pos++;
         final d = _parseFactor();
         v = (d != 0 ? v / d : 0.0);
       } else break;
@@ -91,17 +93,14 @@ class CastidoMathEngine {
   }
 }
 
-void main() {
-  runApp(const CastidoOSApp());
-}
-
+// --- 2. MAIN APP ---
 class CastidoOSApp extends StatelessWidget {
   const CastidoOSApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Castido 2.0 - Universal OS Shell',
+      title: 'Castido 2.0 - Universal Canvas Engine',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF030508),
@@ -123,42 +122,36 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   String _timeString = '';
   String _dateString = '';
 
-  // Theme Model Data
-  String _themeName = "Universal Hybrid";
-  Color _backgroundColor = const Color(0xFF030508);
+  // Theme State
+  String _themeName = "Default Canvas";
   Color _accentColor = const Color(0xFF00E5FF);
 
-  // Layer 1: Dynamic Hero Canvas
-  bool _heroEnabled = true;
-  String _heroMode = "selected_app_expand";
-  double _heroOpacity = 0.35;
+  // Primitive 1: Background
+  Color _bgColor = const Color(0xFF030508);
+  List<Color> _gradientColors = [];
+  String _gradientDirection = "horizontal";
 
-  // Layer 2: Parametric Apps Deck
-  String _mathCurve = "horizontal"; // horizontal, vertical, circle, arc
-  double _originX = 0.5;
-  double _originY = 0.62;
-  double _spacing = 135.0;
-  double _focusedScale = 1.45;
-  double _unfocusedScale = 0.85;
-  double _unfocusedOpacity = 0.45;
-  String _cardShape = "rounded";
+  // Primitive 2: Overlays (Generic Text, Shapes, Buttons)
+  List<Map<String, dynamic>> _overlays = [];
+
+  // Primitive 3: Parametric Apps Deck
+  String _mathCurve = "horizontal";
   String _formulaX = "";
-  String _formulaY = ""; // circle, rounded, flat_icon
-  double _cardRadius = 20.0;
+  String _formulaY = "";
+  double _originX = 0.5;
+  double _originY = 0.75;
+  double _spacing = 110.0;
+  double _focusedScale = 1.25;
+  double _unfocusedScale = 0.90;
+  double _unfocusedOpacity = 0.85;
+  String _cardShape = "rounded"; // rounded, circle, flat_icon
+  double _cardRadius = 14.0;
   List<Map<String, dynamic>> _apps = [];
 
-  // Layer 3: Modular Widgets
-  Map<String, dynamic> _clockConfig = {
-    'enabled': true,
-    'x': '82%',
-    'y': '5%',
-    'fontSize': 34.0,
-  };
-
-  // Layer 4: Protected AS-INVENTIONS Vault HUD
+  // Primitive 4: Protected AS-INVENTIONS Vault
   String _logoAnchor = "top-left";
-  double _logoOpacity = 0.95;
-  String _logoTint = "auto"; // auto (matches accentColor) or original
+  double _logoOpacity = 0.90;
+  String _logoTint = "auto";
 
   int _selectedIndex = 0;
   final FocusNode _focusNode = FocusNode();
@@ -166,20 +159,19 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   @override
   void initState() {
     super.initState();
-    _loadDefaultFallback();
+    _loadFallbackDefaults();
     _loadExternalJsonTheme();
     _updateTime();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (timer) => _updateTime());
   }
 
-  void _loadDefaultFallback() {
+  void _loadFallbackDefaults() {
     _apps = [
-      {'name': 'YouTube', 'icon': 'play', 'color': const Color(0xFFFF334B), 'cmd': 'chromium --kiosk https://youtube.com/tv'},
-      {'name': 'JioTV (Live)', 'icon': 'tv', 'color': const Color(0xFF0091FF), 'cmd': 'waydroid app launch com.jio.jioplay.tv'},
-      {'name': 'XINO Brain', 'icon': 'robot', 'color': const Color(0xFF00F5D4), 'cmd': 'echo XINO'},
-      {'name': 'Terminal', 'icon': 'terminal', 'color': const Color(0xFF38EF7D), 'cmd': 'x-terminal-emulator'},
-      {'name': 'Media Player', 'icon': 'movie', 'color': const Color(0xFFB5179E), 'cmd': 'mpv'},
-      {'name': 'Settings', 'icon': 'settings', 'color': const Color(0xFFFFB703), 'cmd': ''},
+      {'name': 'Home', 'icon': 'settings', 'color': const Color(0xFF0284C7), 'cmd': ''},
+      {'name': 'Search', 'icon': 'web', 'color': const Color(0xFFEAB308), 'cmd': ''},
+      {'name': 'YouTube', 'icon': 'play', 'color': const Color(0xFFEF4444), 'cmd': 'chromium --kiosk https://youtube.com/tv'},
+      {'name': 'Live TV', 'icon': 'tv', 'color': const Color(0xFFEA580C), 'cmd': 'waydroid app launch com.jio.jioplay.tv'},
+      {'name': 'Music', 'icon': 'music', 'color': const Color(0xFF7C3AED), 'cmd': 'mpv'},
     ];
   }
 
@@ -192,28 +184,38 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
 
         setState(() {
           _themeName = data['themeName'] ?? _themeName;
-          _backgroundColor = _parseColor(data['backgroundColor'], fallback: _backgroundColor);
           _accentColor = _parseColor(data['accentColor'], fallback: _accentColor);
 
-          // Hero Canvas
-          if (data['heroCanvas'] != null) {
-            _heroEnabled = data['heroCanvas']['enabled'] ?? true;
-            _heroMode = data['heroCanvas']['mode'] ?? _heroMode;
-            _heroOpacity = (data['heroCanvas']['opacity'] as num?)?.toDouble() ?? 0.35;
+          // 1. Background Primitive
+          if (data['background'] != null) {
+            final bg = data['background'];
+            _bgColor = _parseColor(bg['color'], fallback: _bgColor);
+            if (bg['gradientColors'] != null && (bg['gradientColors'] as List).isNotEmpty) {
+              _gradientColors = (bg['gradientColors'] as List)
+                  .map((c) => _parseColor(c, fallback: _bgColor))
+                  .toList();
+              _gradientDirection = bg['direction'] ?? 'horizontal';
+            } else {
+              _gradientColors = [];
+            }
           }
 
-          // Protected Logo HUD
-          _logoAnchor = data['logoAnchor'] ?? _logoAnchor;
-          _logoTint = data['logoTint'] ?? _logoTint;
-          double userLogoOp = (data['logoOpacity'] as num?)?.toDouble() ?? 0.95;
-          _logoOpacity = userLogoOp.clamp(0.20, 1.0); // Enforce min 20% opacity
-
-          // Clock Config
-          if (data['clock'] != null) {
-            _clockConfig = data['clock'];
+          // 2. Generic Overlays Primitive
+          if (data['overlays'] != null) {
+            _overlays = List<Map<String, dynamic>>.from(data['overlays']);
+          } else {
+            _overlays = [];
           }
 
-          // Parametric Apps Deck
+          // 3. Protected Logo HUD
+          if (data['logo'] != null) {
+            _logoAnchor = data['logo']['anchor'] ?? _logoAnchor;
+            _logoTint = data['logo']['tint'] ?? _logoTint;
+            double op = (data['logo']['opacity'] as num?)?.toDouble() ?? 0.90;
+            _logoOpacity = op.clamp(0.20, 1.0);
+          }
+
+          // 4. Parametric Apps Deck
           if (data['appsDeck'] != null) {
             final deck = data['appsDeck'];
             _mathCurve = deck['mathCurve'] ?? _mathCurve;
@@ -228,7 +230,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
 
             if (deck['origin'] != null) {
               _originX = _parsePercent(deck['origin']['x'], 0.5);
-              _originY = _parsePercent(deck['origin']['y'], 0.62);
+              _originY = _parsePercent(deck['origin']['y'], 0.75);
             }
           }
 
@@ -247,10 +249,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           _selectedIndex = 0;
         });
 
-        _notify("Theme '$_themeName' Loaded via Universal Engine!");
+        _notify("Theme '$_themeName' Applied to Canvas!");
       }
     } catch (e) {
-      _notify("JSON Error: Using Safe Fallback");
+      _notify("JSON Safe Fallback Activated");
     }
   }
 
@@ -282,37 +284,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     } catch (_) {
       return fallback;
     }
-  }
-
-  // Universal Icon Renderer (Supports File Path OR Material Keywords)
-  Widget _buildIconWidget(dynamic iconVal, Color color, double size) {
-    if (iconVal is String) {
-      // Check if it is a local image file or asset path
-      if (iconVal.endsWith('.png') || iconVal.endsWith('.jpg') || iconVal.startsWith('/')) {
-        return Image.file(
-          File(iconVal),
-          width: size,
-          height: size,
-          fit: BoxFit.contain,
-          errorBuilder: (c, e, s) => Icon(Icons.apps_rounded, color: color, size: size),
-        );
-      }
-      // Material Icon keywords
-      IconData iconData;
-      switch (iconVal.toLowerCase()) {
-        case 'tv': iconData = Icons.tv_rounded; break;
-        case 'robot': iconData = Icons.smart_toy_rounded; break;
-        case 'terminal': iconData = Icons.terminal_rounded; break;
-        case 'movie': iconData = Icons.movie_filter_rounded; break;
-        case 'settings': iconData = Icons.settings_rounded; break;
-        case 'web': iconData = Icons.language_rounded; break;
-        case 'music': iconData = Icons.music_note_rounded; break;
-        case 'game': iconData = Icons.sports_esports_rounded; break;
-        default: iconData = Icons.play_arrow_rounded; break;
-      }
-      return Icon(iconData, size: size, color: color);
-    }
-    return Icon(Icons.play_arrow_rounded, size: size, color: color);
   }
 
   void _updateTime() {
@@ -357,13 +328,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     _notify("Launching ${app['name']}...");
   }
 
-  // Parametric Curve Positioning Math
+  // Parametric Math Calculator
   Offset _computeItemPosition(int index, Size size) {
     final origin = Offset(size.width * _originX, size.height * _originY);
     final int dist = index - _selectedIndex;
 
     switch (_mathCurve) {
-            case 'custom':
+      case 'custom':
         final mathVars = {
           'dist': dist.toDouble(),
           'spacing': _spacing,
@@ -374,297 +345,322 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         final customY = CastidoMathEngine.evaluate(_formulaY, mathVars);
         return Offset(origin.dx + customX, origin.dy + customY);
 
-      case 'horizontal':
-        return Offset(origin.dx + (dist * _spacing), origin.dy);
-
       case 'vertical':
         return Offset(origin.dx, origin.dy + (dist * _spacing));
 
-      case 'arc':
-        return Offset(
-          origin.dx + (dist * _spacing),
-          origin.dy + (math.pow(dist.abs(), 1.6) * 20.0),
-        );
-
       case 'circle':
-      default:
         final angleStep = (2 * math.pi) / _apps.length;
         final currentAngle = dist * angleStep - (math.pi / 2);
         return Offset(
           origin.dx + _spacing * math.cos(currentAngle),
           origin.dy + _spacing * math.sin(currentAngle),
         );
+
+      case 'arc':
+        return Offset(
+          origin.dx + (dist * _spacing),
+          origin.dy + (math.pow(dist.abs(), 1.6) * 18.0),
+        );
+
+      case 'horizontal':
+      default:
+        return Offset(origin.dx + (dist * _spacing), origin.dy);
     }
   }
 
-  // Dynamic Card Shape Generator
-  BoxDecoration _buildCardDecoration(bool isSelected, Color appColor) {
-    if (_cardShape == 'flat_icon') {
-      return BoxDecoration(
-        color: Colors.transparent,
-        boxShadow: isSelected
-            ? [
-                BoxShadow(
-                  color: appColor.withOpacity(0.85),
-                  blurRadius: 36,
-                  spreadRadius: 6,
-                )
-              ]
-            : [],
-      );
+  // --- GENERIC OVERLAYS BUILDER (The Anti-Curve-Fitting Engine!) ---
+  Widget _buildGenericOverlay(Map<String, dynamic> overlay, Size size) {
+    final String type = overlay['type'] ?? 'text';
+    final pos = overlay['position'] ?? {'x': '50%', 'y': '50%'};
+    final double posX = _parseCoordinate(pos['x'], size.width);
+    final double posY = _parseCoordinate(pos['y'], size.height);
+    final String anchor = pos['anchor'] ?? 'center';
+
+    Widget childWidget;
+
+    switch (type) {
+      case 'icon':
+      case 'icon_button':
+        final IconData icon = _getIconData(overlay['icon'] ?? 'arrow_forward');
+        final double iconSize = (overlay['size'] as num?)?.toDouble() ?? 24.0;
+        final Color iconColor = _parseColor(overlay['color'], fallback: Colors.white);
+        final Color? bgColor = overlay['bg'] != null ? _parseColor(overlay['bg']) : null;
+        final double radius = (overlay['radius'] as num?)?.toDouble() ?? 8.0;
+
+        childWidget = Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(radius),
+          ),
+          child: Icon(icon, size: iconSize, color: iconColor),
+        );
+        break;
+
+      case 'divider':
+      case 'line':
+        final double w = _parseCoordinate(overlay['width'] ?? '120', size.width);
+        final double h = (overlay['height'] as num?)?.toDouble() ?? 3.0;
+        final Color col = _parseColor(overlay['color'], fallback: Colors.white70);
+        childWidget = Container(width: w, height: h, color: col);
+        break;
+
+      case 'clock':
+        childWidget = Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _timeString,
+              style: TextStyle(
+                fontSize: (overlay['fontSize'] as num?)?.toDouble() ?? 32.0,
+                fontWeight: FontWeight.w800,
+                color: _parseColor(overlay['color'], fallback: Colors.white),
+                letterSpacing: 1.5,
+              ),
+            ),
+            Text(
+              _dateString,
+              style: const TextStyle(fontSize: 13, color: Colors.white54),
+            ),
+          ],
+        );
+        break;
+
+      case 'text':
+      default:
+        final String txt = overlay['text'] ?? '';
+        final double fSize = (overlay['fontSize'] as num?)?.toDouble() ?? 24.0;
+        final bool bold = overlay['bold'] ?? false;
+        final bool underline = overlay['underline'] ?? false;
+        final double spacing = (overlay['letterSpacing'] as num?)?.toDouble() ?? 2.0;
+        final Color textColor = _parseColor(overlay['color'], fallback: Colors.white);
+
+        childWidget = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              txt,
+              style: TextStyle(
+                fontSize: fSize,
+                fontWeight: bold ? FontWeight.w900 : FontWeight.w500,
+                color: textColor,
+                letterSpacing: spacing,
+              ),
+            ),
+            if (underline) ...[
+              const SizedBox(height: 4),
+              Container(
+                width: fSize * 2.8,
+                height: 3.5,
+                color: textColor.withOpacity(0.8),
+              ),
+            ],
+          ],
+        );
+        break;
     }
 
-    BorderRadius? radius;
-    BoxShape shape = BoxShape.rectangle;
-
-    if (_cardShape == 'circle') {
-      shape = BoxShape.circle;
-    } else {
-      radius = BorderRadius.circular(_cardRadius);
-    }
-
-    return BoxDecoration(
-      shape: shape,
-      borderRadius: radius,
-      color: isSelected ? appColor.withOpacity(0.28) : const Color(0xFF0F1420),
-      border: Border.all(
-        color: isSelected ? appColor : Colors.white24,
-        width: isSelected ? 3.0 : 1.2,
-      ),
-      boxShadow: isSelected
-          ? [
-              BoxShadow(
-                color: appColor.withOpacity(0.7),
-                blurRadius: 32,
-                spreadRadius: 4,
-              )
-            ]
-          : [],
+    // Anchor calculation
+    return Positioned(
+      left: anchor == 'left' ? posX : (anchor == 'center' ? null : null),
+      right: anchor == 'right' ? (size.width - posX) : null,
+      top: anchor == 'top' ? posY : (anchor == 'center' ? null : null),
+      bottom: anchor == 'bottom' ? (size.height - posY) : null,
+      child: anchor == 'center'
+          ? FractionalTranslation(
+              translation: const Offset(-0.5, -0.5),
+              child: Positioned(
+                left: posX,
+                top: posY,
+                child: childWidget,
+              ),
+            )
+          : childWidget,
     );
+  }
+
+  IconData _getIconData(String? iconName) {
+    switch (iconName?.toLowerCase()) {
+      case 'arrow_forward':
+      case 'arrow_right': return Icons.arrow_forward_ios_rounded;
+      case 'arrow_back': return Icons.arrow_back_ios_rounded;
+      case 'search': return Icons.search_rounded;
+      case 'home': return Icons.home_rounded;
+      case 'tv': return Icons.tv_rounded;
+      case 'robot': return Icons.smart_toy_rounded;
+      case 'terminal': return Icons.terminal_rounded;
+      case 'movie': return Icons.movie_filter_rounded;
+      case 'settings': return Icons.settings_rounded;
+      case 'web': return Icons.language_rounded;
+      case 'music': return Icons.music_note_rounded;
+      case 'volume': return Icons.volume_up_rounded;
+      default: return Icons.play_arrow_rounded;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final selectedApp = _apps.isNotEmpty ? _apps[_selectedIndex] : null;
-    final Color selectedColor = selectedApp != null ? selectedApp['color'] : _accentColor;
+
+    // Background decoration
+    Decoration backgroundDecoration;
+    if (_gradientColors.isNotEmpty) {
+      backgroundDecoration = BoxDecoration(
+        gradient: LinearGradient(
+          begin: _gradientDirection == 'vertical' ? Alignment.topCenter : Alignment.centerLeft,
+          end: _gradientDirection == 'vertical' ? Alignment.bottomCenter : Alignment.centerRight,
+          colors: _gradientColors,
+        ),
+      );
+    } else {
+      backgroundDecoration = BoxDecoration(color: _bgColor);
+    }
 
     return Scaffold(
-      backgroundColor: _backgroundColor,
-      body: KeyboardListener(
-        focusNode: _focusNode,
-        autofocus: true,
-        onKeyEvent: (KeyEvent event) {
-          if (event is KeyDownEvent) {
-            if (_mathCurve == 'vertical') {
-              if (event.logicalKey == LogicalKeyboardKey.arrowUp) _rotate(-1);
-              if (event.logicalKey == LogicalKeyboardKey.arrowDown) _rotate(1);
-            } else {
-              if (event.logicalKey == LogicalKeyboardKey.arrowLeft) _rotate(-1);
-              if (event.logicalKey == LogicalKeyboardKey.arrowRight) _rotate(1);
+      body: Container(
+        width: size.width,
+        height: size.height,
+        decoration: backgroundDecoration,
+        child: KeyboardListener(
+          focusNode: _focusNode,
+          autofocus: true,
+          onKeyEvent: (KeyEvent event) {
+            if (event is KeyDownEvent) {
+              if (_mathCurve == 'vertical') {
+                if (event.logicalKey == LogicalKeyboardKey.arrowUp) _rotate(-1);
+                if (event.logicalKey == LogicalKeyboardKey.arrowDown) _rotate(1);
+              } else {
+                if (event.logicalKey == LogicalKeyboardKey.arrowLeft) _rotate(-1);
+                if (event.logicalKey == LogicalKeyboardKey.arrowRight) _rotate(1);
+              }
+              if (event.logicalKey == LogicalKeyboardKey.enter ||
+                  event.logicalKey == LogicalKeyboardKey.select) {
+                if (selectedApp != null) _launchApp(selectedApp);
+              } else if (event.logicalKey == LogicalKeyboardKey.keyR) {
+                _loadExternalJsonTheme();
+              }
             }
-            if (event.logicalKey == LogicalKeyboardKey.enter ||
-                event.logicalKey == LogicalKeyboardKey.select) {
-              if (selectedApp != null) _launchApp(selectedApp);
-            } else if (event.logicalKey == LogicalKeyboardKey.keyR) {
-              _loadExternalJsonTheme();
-            }
-          }
-        },
-        child: Stack(
-          children: [
-            // Layer 1: Dynamic Hero Canvas (Selected App Cinematic Expansion)
-            if (_heroEnabled && selectedApp != null)
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 400),
-                top: _heroMode == 'selected_app_expand' ? size.height * 0.12 : -100,
-                left: size.width / 2 - 320,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 400),
-                  width: 640,
-                  height: 480,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: selectedColor.withOpacity(_heroOpacity),
-                        blurRadius: 140,
-                        spreadRadius: 50,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+          },
+          child: Stack(
+            children: [
+              // 1. Generic Overlays (Text, Lines, Custom Buttons)
+              ..._overlays.map((ov) => _buildGenericOverlay(ov, size)),
 
-            // Layer 2: Parametric Apps Deck
-            if (_apps.isNotEmpty)
-              ...List.generate(_apps.length, (index) {
-                final isSelected = index == _selectedIndex;
-                final pos = _computeItemPosition(index, size);
-                final double scale = isSelected ? _focusedScale : _unfocusedScale;
-                final double opacity = isSelected ? 1.0 : _unfocusedOpacity;
-                final double baseSize = 64.0;
-                final double currentSize = baseSize * scale;
+              // 2. Parametric Apps Deck
+              if (_apps.isNotEmpty)
+                ...List.generate(_apps.length, (index) {
+                  final isSelected = index == _selectedIndex;
+                  final pos = _computeItemPosition(index, size);
+                  final double scale = isSelected ? _focusedScale : _unfocusedScale;
+                  final double opacity = isSelected ? 1.0 : _unfocusedOpacity;
+                  final double baseSize = 56.0;
+                  final double currentSize = baseSize * scale;
 
-                return AnimatedPositioned(
-                  duration: const Duration(milliseconds: 320),
-                  curve: Curves.easeOutCubic,
-                  left: pos.dx - (currentSize / 2),
-                  top: pos.dy - (currentSize / 2),
-                  child: Opacity(
-                    opacity: opacity.clamp(0.0, 1.0),
-                    child: GestureDetector(
-                      onTap: () {
-                        if (isSelected) {
-                          _launchApp(_apps[index]);
-                        } else {
-                          setState(() {
-                            _selectedIndex = index;
-                          });
-                        }
-                      },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 250),
-                        width: currentSize,
-                        height: currentSize,
-                        decoration: _buildCardDecoration(isSelected, _apps[index]['color']),
-                        child: Center(
-                          child: _buildIconWidget(
-                            _apps[index]['icon'],
-                            isSelected ? _apps[index]['color'] : Colors.white70,
-                            currentSize * 0.48,
+                  return AnimatedPositioned(
+                    duration: const Duration(milliseconds: 280),
+                    curve: Curves.easeOutCubic,
+                    left: pos.dx - (currentSize / 2),
+                    top: pos.dy - (currentSize / 2),
+                    child: Opacity(
+                      opacity: opacity.clamp(0.0, 1.0),
+                      child: GestureDetector(
+                        onTap: () {
+                          if (isSelected) {
+                            _launchApp(_apps[index]);
+                          } else {
+                            setState(() { _selectedIndex = index; });
+                          }
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 250),
+                          width: currentSize,
+                          height: currentSize,
+                          decoration: BoxDecoration(
+                            shape: _cardShape == 'circle' ? BoxShape.circle : BoxShape.rectangle,
+                            borderRadius: _cardShape == 'circle' ? null : BorderRadius.circular(_cardRadius),
+                            color: _apps[index]['color'],
+                            border: Border.all(
+                              color: isSelected ? Colors.white : Colors.transparent,
+                              width: isSelected ? 3.0 : 0.0,
+                            ),
+                            boxShadow: isSelected
+                                ? [
+                                    BoxShadow(
+                                      color: _apps[index]['color'].withOpacity(0.8),
+                                      blurRadius: 28,
+                                      spreadRadius: 4,
+                                    )
+                                  ]
+                                : [],
+                          ),
+                          child: Center(
+                            child: Icon(
+                              _getIconData(_apps[index]['icon']),
+                              size: currentSize * 0.52,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                );
-              }),
+                  );
+                }),
 
-            // Selected App Label
-            if (selectedApp != null)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: (size.height * _originY) + (_mathCurve == 'circle' ? -35 : 70),
-                child: Column(
-                  children: [
-                    Text(
+              // 3. Selected App Label Floating under deck
+              if (selectedApp != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: (size.height * _originY) + 48,
+                  child: Center(
+                    child: Text(
                       selectedApp['name'],
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
-                        color: selectedColor,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Text(
-                        'Press ENTER to Launch',
-                        style: TextStyle(color: Colors.white60, fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Layer 3: Modular Widgets (Clock)
-            if (_clockConfig['enabled'] == true)
-              Positioned(
-                left: _clockConfig['x'] != null ? _parseCoordinate(_clockConfig['x'], size.width) : null,
-                right: _clockConfig['right'] != null ? _parseCoordinate(_clockConfig['right'], size.width) : (_clockConfig['x'] == null ? 50 : null),
-                top: _parseCoordinate(_clockConfig['y'] ?? '5%', size.height),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      _timeString,
-                      style: TextStyle(
-                        fontSize: (_clockConfig['fontSize'] as num?)?.toDouble() ?? 34.0,
+                      style: const TextStyle(
+                        fontSize: 22,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
                         letterSpacing: 1.5,
                       ),
                     ),
-                    Text(
-                      _dateString,
-                      style: const TextStyle(fontSize: 13, color: Colors.white54),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
 
-            // Layer 4: Protected AS-INVENTIONS Vault HUD (Adaptive Logo Tint)
-            _buildProtectedLogoHud(size),
-
-            // Bottom Navigation Hint
-            Positioned(
-              bottom: 20,
-              left: 0,
-              right: 0,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    _mathCurve == 'vertical' ? Icons.arrow_upward_rounded : Icons.arrow_back_rounded,
-                    size: 14,
-                    color: _accentColor,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    _mathCurve == 'vertical' ? 'UP / DOWN to Scroll' : 'LEFT / RIGHT to Navigate',
-                    style: const TextStyle(color: Colors.white54, fontSize: 12, letterSpacing: 0.8),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    _mathCurve == 'vertical' ? Icons.arrow_downward_rounded : Icons.arrow_forward_rounded,
-                    size: 14,
-                    color: _accentColor,
-                  ),
-                  const SizedBox(width: 16),
-                  const Text('•  Press R to Reload', style: TextStyle(color: Colors.white38, fontSize: 12)),
-                ],
-              ),
-            ),
-          ],
+              // 4. Protected AS-INVENTIONS Vault HUD (Topmost Layer)
+              _buildProtectedLogoHud(size),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  // Protected Logo HUD Renderer (Snap to Anchor with Adaptive Tint)
   Widget _buildProtectedLogoHud(Size size) {
     double? left, right, top, bottom;
 
     switch (_logoAnchor) {
       case 'top-right':
-        right = 50; top = 35; break;
+        right = 45; top = 30; break;
       case 'center':
-        left = size.width / 2 - 50; top = size.height * _originY - 110; break;
+        left = size.width / 2 - 40; top = 40; break;
       case 'bottom-left':
-        left = 50; bottom = 40; break;
+        left = 45; bottom = 35; break;
       case 'bottom-right':
-        right = 50; bottom = 40; break;
+        right = 45; bottom = 35; break;
       case 'top-left':
       default:
-        left = 50; top = 35; break;
+        left = 45; top = 30; break;
     }
 
     Widget logoImage = Image.asset(
       'assets/images/logo.png',
-      width: 44,
-      height: 44,
+      width: 40,
+      height: 40,
       fit: BoxFit.contain,
       errorBuilder: (c, e, s) => const Icon(Icons.bolt_rounded, color: Colors.cyanAccent),
     );
 
-    // Adaptive Logo Tinting Feature
     if (_logoTint == 'auto') {
       logoImage = ColorFiltered(
         colorFilter: ColorFilter.mode(_accentColor, BlendMode.modulate),
@@ -683,7 +679,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             logoImage,
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -695,20 +691,20 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w900,
-                        letterSpacing: 3.0,
-                        fontSize: 20,
+                        letterSpacing: 2.5,
+                        fontSize: 18,
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                       decoration: BoxDecoration(
-                        color: _accentColor.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(5),
+                        color: _accentColor.withOpacity(0.25),
+                        borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
                         '2.0',
-                        style: TextStyle(color: _accentColor, fontWeight: FontWeight.bold, fontSize: 11),
+                        style: TextStyle(color: _accentColor, fontWeight: FontWeight.bold, fontSize: 10),
                       ),
                     ),
                   ],
@@ -716,9 +712,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                 Text(
                   'BY AS-INVENTIONS',
                   style: TextStyle(
-                    color: _accentColor.withOpacity(0.7),
-                    letterSpacing: 2.0,
-                    fontSize: 9,
+                    color: _accentColor.withOpacity(0.8),
+                    letterSpacing: 1.8,
+                    fontSize: 8.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

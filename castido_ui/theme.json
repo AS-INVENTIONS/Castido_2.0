@@ -1,73 +1,75 @@
-{
-  "themeName": "Parametric Sine-Wave Deck",
-  "backgroundColor": "#030508",
-  "accentColor": "#00E5FF",
-  "logoAnchor": "top-left",
-  "logoOpacity": 0.95,
-  "logoTint": "auto",
 
-  "heroCanvas": {
-    "enabled": true,
-    "mode": "selected_app_expand",
-    "opacity": 0.35
+{
+  "themeName": "Sunset Modern TV Canvas",
+  "accentColor": "#E27E36",
+
+  "background": {
+    "type": "gradient",
+    "gradientColors": [
+      "#1C2758",
+      "#31256B",
+      "#66226B",
+      "#A84358",
+      "#E27E36"
+    ],
+    "direction": "horizontal"
   },
 
-  "clock": {
-    "enabled": true,
-    "x": "82%",
-    "y": "5%",
-    "fontSize": 34
+  "overlays": [
+    {
+      "type": "text",
+      "text": "SMART TV",
+      "position": { "x": "50%", "y": "36%", "anchor": "center" },
+      "fontSize": 48,
+      "bold": true,
+      "underline": true,
+      "color": "#FFFFFF",
+      "letterSpacing": 4.0
+    },
+    {
+      "type": "clock",
+      "position": { "x": "86%", "y": "4%", "anchor": "right" },
+      "fontSize": 32,
+      "color": "#FFFFFF"
+    },
+    {
+      "type": "icon_button",
+      "icon": "arrow_forward",
+      "position": { "x": "92%", "y": "72%", "anchor": "center" },
+      "size": 26,
+      "color": "#FFFFFF",
+      "bg": "#1E293B",
+      "radius": 10
+    }
+  ],
+
+  "logo": {
+    "anchor": "top-left",
+    "opacity": 0.90,
+    "tint": "auto"
   },
 
   "appsDeck": {
-    "mathCurve": "custom",
-    "formulaX": "dist * 140",
-    "formulaY": "sin(dist * 0.8) * 75",
-    "origin": { "x": "50%", "y": "62%" },
-    "spacing": 140,
-    "focusedScale": 1.45,
-    "unfocusedScale": 0.85,
-    "unfocusedOpacity": 0.45,
+    "mathCurve": "horizontal",
+    "origin": { "x": "46%", "y": "72%" },
+    "spacing": 92,
+    "focusedScale": 1.25,
+    "unfocusedScale": 0.92,
+    "unfocusedOpacity": 0.95,
     "cardShape": "rounded",
-    "cardRadius": 22
+    "cardRadius": 14
   },
 
   "apps": [
-    {
-      "name": "YouTube",
-      "icon": "play",
-      "color": "#FF334B",
-      "command": "chromium --kiosk https://youtube.com/tv"
-    },
-    {
-      "name": "JioTV Live",
-      "icon": "tv",
-      "color": "#0091FF",
-      "command": "waydroid app launch com.jio.jioplay.tv"
-    },
-    {
-      "name": "XINO 4.0 Brain",
-      "icon": "robot",
-      "color": "#00F5D4",
-      "command": "x-terminal-emulator -e python3 -m http.server 8080"
-    },
-    {
-      "name": "Terminal",
-      "icon": "terminal",
-      "color": "#38EF7D",
-      "command": "x-terminal-emulator"
-    },
-    {
-      "name": "Media Player",
-      "icon": "movie",
-      "color": "#B5179E",
-      "command": "mpv"
-    },
-    {
-      "name": "Settings",
-      "icon": "settings",
-      "color": "#FFB703",
-      "command": ""
-    }
+    { "name": "Home", "icon": "home", "color": "#0284C7", "command": "" },
+    { "name": "Search", "icon": "search", "color": "#EAB308", "command": "" },
+    { "name": "YouTube", "icon": "play", "color": "#EF4444", "command": "chromium --kiosk https://youtube.com/tv" },
+    { "name": "Live TV", "icon": "tv", "color": "#EA580C", "command": "waydroid app launch com.jio.jioplay.tv" },
+    { "name": "Volume", "icon": "volume", "color": "#475569", "command": "" },
+    { "name": "Files", "icon": "terminal", "color": "#0D9488", "command": "" },
+    { "name": "Gallery", "icon": "movie", "color": "#16A34A", "command": "" },
+    { "name": "Music", "icon": "music", "color": "#7C3AED", "command": "" },
+    { "name": "Settings", "icon": "settings", "color": "#0EA5E9", "command": "" }
   ]
 }
+
