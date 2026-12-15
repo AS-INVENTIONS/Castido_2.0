@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Castido 2.0 Guest & Dev Portal</title>
+<style>
+  body { background: #050811; color: #f8fafc; font-family: system-ui, sans-serif; margin: 0; padding: 20px; text-align: center; }
+  h2 { color: #00E5FF; letter-spacing: 2px; margin-bottom: 4px; }
+  .sub { font-size: 11px; color: #64748b; letter-spacing: 2px; margin-bottom: 20px; }
+  .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 16px; max-width: 440px; margin: 14px auto; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 64px); gap: 10px; justify-content: center; margin: 12px 0; }
+  button { background: #1e293b; color: #00E5FF; border: 1px solid #00E5FF44; border-radius: 12px; padding: 14px; font-weight: bold; font-size: 16px; cursor: pointer; }
+  button:active { background: #00E5FF; color: #000; }
+  .launch { background: #00E5FF22; font-size: 13px; }
+  textarea, input { width: 92%; background: #020617; color: #e2e8f0; border: 1px solid #334155; border-radius: 10px; padding: 10px; margin: 8px 0; font-family: monospace; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+</style>
+</head>
+<body>
+  <h2>CASTIDO 2.0</h2>
+  <div class="sub">GUEST REMOTE & DEV PORT (:2026)</div>
+
+  <div class="card">
+    <div class="dpad">
+      <div></div><button onclick="act('up')">▲</button><div></div>
+      <button onclick="act('left')">◀</button><button class="launch" onclick="act('select')">OK</button><button onclick="act('right')">▶</button>
+      <div></div><button onclick="act('down')">▼</button><div></div>
+    </div>
+    <div class="row">
+      <button onclick="act('reload')">↻ Reload</button>
+      <button onclick="act('debug')">⚙ Dev Console</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="font-size:12px; color:#94a3b8; margin-bottom:8px;">THEME PRESETS</div>
+    <div id="presets" class="row">Loading...</div>
+  </div>
+
+  <div class="card">
+    <div style="font-size:12px; color:#94a3b8;">WALLPAPER (URL or Photo)</div>
+    <input id="wpUrl" placeholder="https://... image link">
+    <button onclick="pushWp()">Set Wallpaper URL</button>
+  </div>
+
+  <div class="card">
+    <div style="font-size:12px; color:#94a3b8;">PUSH AI THEME JSON</div>
+    <textarea id="jsonBox" rows="5" placeholder='Paste theme.json here...'></textarea>
+    <button onclick="pushJson()">🚀 Push JSON to TV</button>
+    <div id="msg" style="font-size:12px; margin-top:8px; color:#38ef7d;"></div>
+  </div>
+
+<script>
+async function act(a) {
+  await fetch('/api/action', { method: 'POST', body: JSON.stringify({ action: a }) });
+}
+async function loadPresets() {
+  const r = await fetch('/api/themes');
+  const d = await r.json();
+  const box = document.getElementById('presets');
+  box.innerHTML = '';
+  (d.presets || []).forEach(p => {
+    const b = document.createElement('button');
+    b.textContent = p.replace('.json', '');
+    b.onclick = () => fetch('/api/preset', { method: 'POST', body: JSON.stringify({ file: p }) });
+    box.appendChild(b);
+  });
+}
+async function pushWp() {
+  const u = document.getElementById('wpUrl').value;
+  await fetch('/api/wallpaper', { method: 'POST', body: JSON.stringify({ url: u }) });
+  document.getElementById('msg').textContent = 'Wallpaper sent!';
+}
+async function pushJson() {
+  const raw = document.getElementById('jsonBox').value;
+  const r = await fetch('/api/theme', { method: 'POST', body: raw });
+  const d = await r.json();
+  document.getElementById('msg').textContent = d.ok ? 'Applied to TV!' : ('Error: ' + d.error);
+}
+loadPresets();
+</script>
+</body>
+</html>

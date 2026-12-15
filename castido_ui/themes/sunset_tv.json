@@ -1,0 +1,32 @@
+{
+  "themeName": "Sunset Smart TV",
+  "accentColor": "#E27E36",
+  "background": {
+    "type": "gradient",
+    "gradientColors": ["#1C2758", "#31256B", "#66226B", "#A84358", "#E27E36"],
+    "direction": "horizontal"
+  },
+  "overlays": [
+    { "type": "text", "text": "SMART TV", "position": { "x": "50%", "y": "34%" }, "fontSize": 46, "bold": true, "underline": true, "color": "#FFFFFF", "letterSpacing": 4.0 },
+    { "type": "clock", "position": { "x": "88%", "y": "6%" }, "fontSize": 30, "color": "#FFFFFF" }
+  ],
+  "logo": { "anchor": "top-left", "opacity": 0.90, "tint": "auto" },
+  "appsDeck": {
+    "mathCurve": "horizontal",
+    "origin": { "x": "50%", "y": "70%" },
+    "spacing": 96,
+    "focusedScale": 1.3,
+    "unfocusedScale": 0.92,
+    "unfocusedOpacity": 0.95,
+    "cardShape": "rounded",
+    "cardRadius": 14
+  },
+  "apps": [
+    { "name": "Home", "icon": "home", "color": "#0284C7", "command": "" },
+    { "name": "Search", "icon": "search", "color": "#EAB308", "command": "" },
+    { "name": "YouTube", "icon": "play", "color": "#EF4444", "command": "chromium --kiosk https://youtube.com/tv" },
+    { "name": "Live TV", "icon": "tv", "color": "#EA580C", "command": "" },
+    { "name": "Gallery", "icon": "movie", "color": "#16A34A", "command": "mpv" },
+    { "name": "Music", "icon": "music", "color": "#7C3AED", "command": "" }
+  ]
+}

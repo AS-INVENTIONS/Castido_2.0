@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -6,94 +5,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'math_engine.dart';
+import 'dev_server.dart';
+import 'debug_console.dart';
+
 void main() {
   runApp(const CastidoOSApp());
 }
 
-// --- 1. RECURSIVE ZERO-DEPENDENCY MATH PARSER ---
-class CastidoMathEngine {
-  final String input;
-  final Map<String, double> vars;
-  int _pos = 0;
-
-  CastidoMathEngine(this.input, this.vars);
-
-  static double evaluate(String expression, Map<String, double> variables) {
-    if (expression.trim().isEmpty) return 0.0;
-    try {
-      final clean = expression.replaceAll(' ', '').toLowerCase();
-      final engine = CastidoMathEngine(clean, variables);
-      return engine._parseExpression();
-    } catch (_) {
-      return 0.0;
-    }
-  }
-
-  double _parseExpression() {
-    double v = _parseTerm();
-    while (_pos < input.length) {
-      final op = input[_pos];
-      if (op == '+') { _pos++; v += _parseTerm(); }
-      else if (op == '-') { _pos++; v -= _parseTerm(); }
-      else break;
-    }
-    return v;
-  }
-
-  double _parseTerm() {
-    double v = _parseFactor();
-    while (_pos < input.length) {
-      final op = input[_pos];
-      if (op == '*') { _pos++; v *= _parseFactor(); }
-      else if (op == '/') {
-        final d = _parseFactor();
-        v = (d != 0 ? v / d : 0.0);
-      } else break;
-    }
-    return v;
-  }
-
-  double _parseFactor() {
-    if (_pos >= input.length) return 0.0;
-    if (input[_pos] == '-') { _pos++; return -_parseFactor(); }
-    if (input[_pos] == '+') { _pos++; return _parseFactor(); }
-
-    if (input[_pos] == '(') {
-      _pos++;
-      final v = _parseExpression();
-      if (_pos < input.length && input[_pos] == ')') _pos++;
-      return v;
-    }
-
-    final start = _pos;
-    while (_pos < input.length && RegExp(r'[a-z_]').hasMatch(input[_pos])) {
-      _pos++;
-    }
-    if (_pos > start) {
-      final name = input.substring(start, _pos);
-      if (_pos < input.length && input[_pos] == '(') {
-        _pos++;
-        final arg = _parseExpression();
-        if (_pos < input.length && input[_pos] == ')') _pos++;
-        switch (name) {
-          case 'sin': return math.sin(arg);
-          case 'cos': return math.cos(arg);
-          case 'abs': return arg.abs();
-          case 'sqrt': return (arg >= 0 ? math.sqrt(arg) : 0.0);
-        }
-      }
-      return vars[name] ?? 0.0;
-    }
-
-    final numStart = _pos;
-    while (_pos < input.length && RegExp(r'[0-9.]').hasMatch(input[_pos])) {
-      _pos++;
-    }
-    return double.tryParse(input.substring(numStart, _pos)) ?? 0.0;
-  }
-}
-
-// --- 2. MAIN APP ---
 class CastidoOSApp extends StatelessWidget {
   const CastidoOSApp({super.key});
 
@@ -119,39 +38,45 @@ class CastidoHomeScreen extends StatefulWidget {
 
 class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   late Timer _clockTimer;
+  late CastidoDevServer _devServer;
   String _timeString = '';
   String _dateString = '';
+
+  // Debug Console & Error Tracking
+  bool _showDebugConsole = false;
+  String? _lastJsonError;
+  int _logoTapCount = 0;
+  DateTime _lastLogoTap = DateTime.now();
 
   // Theme State
   String _themeName = "Default Canvas";
   Color _accentColor = const Color(0xFF00E5FF);
 
-  // Primitive 1: Background
+  // Background Primitive
   Color _bgColor = const Color(0xFF030508);
   List<Color> _gradientColors = [];
+  String _gradientDirection = "vertical";
   String _bgImageUrl = "";
-  String _gradientDirection = "horizontal";
+  String _manualWallpaperPath = "";
 
-  // Primitive 2: Overlays (Generic Text, Shapes, Buttons)
+  // Overlays & Apps
   List<Map<String, dynamic>> _overlays = [];
-
-  // Primitive 3: Parametric Apps Deck
   String _mathCurve = "horizontal";
   String _formulaX = "";
   String _formulaY = "";
   double _originX = 0.5;
-  double _originY = 0.75;
-  double _spacing = 110.0;
-  double _focusedScale = 1.25;
-  double _unfocusedScale = 0.90;
-  double _unfocusedOpacity = 0.85;
-  String _cardShape = "rounded"; // rounded, circle, flat_icon
-  double _cardRadius = 14.0;
+  double _originY = 0.62;
+  double _spacing = 120.0;
+  double _focusedScale = 1.35;
+  double _unfocusedScale = 0.85;
+  double _unfocusedOpacity = 0.75;
+  String _cardShape = "rounded";
+  double _cardRadius = 16.0;
   List<Map<String, dynamic>> _apps = [];
 
-  // Primitive 4: Protected AS-INVENTIONS Vault
+  // Protected Logo HUD
   String _logoAnchor = "top-left";
-  double _logoOpacity = 0.90;
+  double _logoOpacity = 0.95;
   String _logoTint = "auto";
 
   int _selectedIndex = 0;
@@ -162,18 +87,92 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     super.initState();
     _loadFallbackDefaults();
     _loadExternalJsonTheme();
+    _startDevServer();
     _updateTime();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (timer) => _updateTime());
   }
 
+  void _startDevServer() {
+    _devServer = CastidoDevServer(
+      port: 2026,
+      getStatus: () => {
+        'status': 'ok',
+        'themeName': _themeName,
+        'lastError': _lastJsonError,
+      },
+      onApplyThemeJson: (rawJson) async {
+        try {
+          jsonDecode(rawJson); // Validate JSON first
+          await File('theme.json').writeAsString(rawJson);
+          await _loadExternalJsonTheme();
+          return null;
+        } catch (e) {
+          setState(() => _lastJsonError = e.toString());
+          return e.toString();
+        }
+      },
+      onApplyPreset: (presetFile) async {
+        final f = File('themes/$presetFile');
+        if (await f.exists()) {
+          await File('theme.json').writeAsString(await f.readAsString());
+          await _loadExternalJsonTheme();
+          return true;
+        }
+        return false;
+      },
+      onApplyWallpaperUrl: (url) async {
+        await _applyWallpaperFromInput(url);
+      },
+      onUploadWallpaperBytes: (bytes) async {
+        final file = File('cached_wallpaper.jpg');
+        await file.writeAsBytes(bytes);
+        setState(() => _manualWallpaperPath = 'cached_wallpaper.jpg');
+        _notify("Wallpaper Uploaded & Saved Offline!");
+      },
+      onAction: (action, cmd) {
+        _handleOverlayAction({'action': action, 'command': cmd});
+      },
+    );
+    _devServer.start();
+  }
+
   void _loadFallbackDefaults() {
     _apps = [
-      {'name': 'Home', 'icon': 'settings', 'color': const Color(0xFF0284C7), 'cmd': ''},
-      {'name': 'Search', 'icon': 'web', 'color': const Color(0xFFEAB308), 'cmd': ''},
-      {'name': 'YouTube', 'icon': 'play', 'color': const Color(0xFFEF4444), 'cmd': 'chromium --kiosk https://youtube.com/tv'},
-      {'name': 'Live TV', 'icon': 'tv', 'color': const Color(0xFFEA580C), 'cmd': 'waydroid app launch com.jio.jioplay.tv'},
-      {'name': 'Music', 'icon': 'music', 'color': const Color(0xFF7C3AED), 'cmd': 'mpv'},
+      {'name': 'YouTube', 'icon': 'play', 'color': const Color(0xFFFF334B), 'cmd': 'chromium --kiosk https://youtube.com/tv'},
+      {'name': 'Live TV', 'icon': 'tv', 'color': const Color(0xFF0091FF), 'cmd': ''},
+      {'name': 'XINO 4.0', 'icon': 'robot', 'color': const Color(0xFF00F5D4), 'cmd': ''},
+      {'name': 'Media', 'icon': 'movie', 'color': const Color(0xFFB5179E), 'cmd': 'mpv'},
+      {'name': 'Settings', 'icon': 'settings', 'color': const Color(0xFFFFB703), 'cmd': ''},
     ];
+  }
+
+  Future<void> _autoCacheOfflineWallpaper(String url) async {
+    try {
+      final request = await HttpClient().getUrl(Uri.parse(url));
+      final response = await request.close();
+      if (response.statusCode == 200) {
+        final bytes = await response.fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
+        await File('cached_wallpaper.jpg').writeAsBytes(bytes);
+        await File('cached_wallpaper.meta').writeAsString(url);
+        if (mounted) {
+          setState(() => _bgImageUrl = 'cached_wallpaper.jpg');
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _applyWallpaperFromInput(String input) async {
+    if (input.startsWith('http')) {
+      _notify("Downloading Wallpaper...");
+      await _autoCacheOfflineWallpaper(input);
+      setState(() => _manualWallpaperPath = 'cached_wallpaper.jpg');
+      _notify("Wallpaper Saved for Offline Boot!");
+    } else if (File(input).existsSync()) {
+      setState(() => _manualWallpaperPath = input);
+      _notify("Local Wallpaper Applied!");
+    } else {
+      _notify("Invalid URL or File Path!");
+    }
   }
 
   Future<void> _loadExternalJsonTheme() async {
@@ -184,40 +183,49 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         final dynamic data = jsonDecode(content);
 
         setState(() {
+          _lastJsonError = null;
           _themeName = data['themeName'] ?? _themeName;
           _accentColor = _parseColor(data['accentColor'], fallback: _accentColor);
 
-          // 1. Background Primitive
+          // Background
           if (data['background'] != null) {
             final bg = data['background'];
             _bgColor = _parseColor(bg['color'], fallback: _bgColor);
-            _bgImageUrl = bg['image'] ?? '';
+            final String imgInput = bg['image'] ?? '';
+            if (imgInput.isNotEmpty) {
+              if (imgInput.startsWith('http')) {
+                if (File('cached_wallpaper.jpg').existsSync()) {
+                  _bgImageUrl = 'cached_wallpaper.jpg';
+                }
+                _autoCacheOfflineWallpaper(imgInput);
+              } else {
+                _bgImageUrl = imgInput;
+              }
+            } else {
+              _bgImageUrl = '';
+            }
+
             if (bg['gradientColors'] != null && (bg['gradientColors'] as List).isNotEmpty) {
               _gradientColors = (bg['gradientColors'] as List)
                   .map((c) => _parseColor(c, fallback: _bgColor))
                   .toList();
-              _gradientDirection = bg['direction'] ?? 'horizontal';
+              _gradientDirection = bg['direction'] ?? 'vertical';
             } else {
               _gradientColors = [];
             }
           }
 
-          // 2. Generic Overlays Primitive
-          if (data['overlays'] != null) {
-            _overlays = List<Map<String, dynamic>>.from(data['overlays']);
-          } else {
-            _overlays = [];
-          }
+          _overlays = data['overlays'] != null
+              ? List<Map<String, dynamic>>.from(data['overlays'])
+              : [];
 
-          // 3. Protected Logo HUD
           if (data['logo'] != null) {
             _logoAnchor = data['logo']['anchor'] ?? _logoAnchor;
             _logoTint = data['logo']['tint'] ?? _logoTint;
-            double op = (data['logo']['opacity'] as num?)?.toDouble() ?? 0.90;
+            double op = (data['logo']['opacity'] as num?)?.toDouble() ?? 0.95;
             _logoOpacity = op.clamp(0.20, 1.0);
           }
 
-          // 4. Parametric Apps Deck
           if (data['appsDeck'] != null) {
             final deck = data['appsDeck'];
             _mathCurve = deck['mathCurve'] ?? _mathCurve;
@@ -229,14 +237,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
             _cardRadius = (deck['cardRadius'] as num?)?.toDouble() ?? _cardRadius;
             _formulaX = deck['formulaX'] ?? '';
             _formulaY = deck['formulaY'] ?? '';
-
             if (deck['origin'] != null) {
               _originX = _parsePercent(deck['origin']['x'], 0.5);
-              _originY = _parsePercent(deck['origin']['y'], 0.75);
+              _originY = _parsePercent(deck['origin']['y'], 0.62);
             }
           }
 
-          // Apps
           if (data['apps'] != null) {
             _apps = (data['apps'] as List).map((app) {
               return {
@@ -251,10 +257,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           _selectedIndex = 0;
         });
 
-        _notify("Theme '$_themeName' Applied to Canvas!");
+        _notify("Theme '$_themeName' Active!");
       }
     } catch (e) {
-      _notify("JSON Safe Fallback Activated");
+      setState(() => _lastJsonError = e.toString());
+      _notify("JSON Error! Press D for Debug Console");
     }
   }
 
@@ -288,29 +295,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     }
   }
 
-  
-  // Auto-Save Wallpaper to Disk for 100% Offline Boot
-  Future<void> _autoCacheOfflineWallpaper(String url) async {
-    try {
-      final request = await HttpClient().getUrl(Uri.parse(url));
-      final response = await request.close();
-      if (response.statusCode == 200) {
-        final bytes = await response.fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
-        final file = File('cached_wallpaper.jpg');
-        await file.writeAsBytes(bytes);
-        if (mounted) {
-          setState(() {
-            _bgImageUrl = 'cached_wallpaper.jpg';
-          });
-        }
-      }
-    } catch (_) {
-      // Offline fallback: keep existing cached file if available
-    }
-  }
-
-  
-  // Universal Overlay Action & Command Dispatcher
   void _handleOverlayAction(Map<String, dynamic> overlay) {
     final action = overlay['action']?.toString().toLowerCase();
     final cmd = overlay['command'] ?? overlay['cmd'];
@@ -323,11 +307,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       if (_apps.isNotEmpty) _launchApp(_apps[_selectedIndex]);
     } else if (action == 'reload') {
       _loadExternalJsonTheme();
+    } else if (action == 'debug') {
+      setState(() => _showDebugConsole = !_showDebugConsole);
     }
 
     if (cmd != null && cmd.toString().isNotEmpty) {
       Process.run('bash', ['-c', cmd.toString()]);
-      _notify("Action: $cmd");
+      _notify("Executed: $cmd");
     }
   }
 
@@ -343,6 +329,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   @override
   void dispose() {
     _clockTimer.cancel();
+    _devServer.stop();
     _focusNode.dispose();
     super.dispose();
   }
@@ -356,6 +343,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   }
 
   void _notify(String msg) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: const Color(0xFF0F172A),
@@ -373,7 +361,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     _notify("Launching ${app['name']}...");
   }
 
-  // Parametric Math Calculator
   Offset _computeItemPosition(int index, Size size) {
     final origin = Offset(size.width * _originX, size.height * _originY);
     final int dist = index - _selectedIndex;
@@ -413,7 +400,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     }
   }
 
-  // --- GENERIC OVERLAYS BUILDER (The Anti-Curve-Fitting Engine!) ---
   Widget _buildGenericOverlay(Map<String, dynamic> overlay, Size size) {
     final String type = overlay['type'] ?? 'text';
     final pos = overlay['position'] ?? {'x': '50%', 'y': '50%'};
@@ -544,26 +530,24 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final selectedApp = _apps.isNotEmpty ? _apps[_selectedIndex] : null;
+    final String activeBgImg = _manualWallpaperPath.isNotEmpty ? _manualWallpaperPath : _bgImageUrl;
 
-    // Background decoration
     DecorationImage? bgImageDeco;
-    if (_bgImageUrl.isNotEmpty) {
-      if (File('cached_wallpaper.jpg').existsSync()) {
-        bgImageDeco = DecorationImage(image: FileImage(File('cached_wallpaper.jpg')), fit: BoxFit.cover);
-      } else if (_bgImageUrl.startsWith('http')) {
-        bgImageDeco = DecorationImage(image: NetworkImage(_bgImageUrl), fit: BoxFit.cover);
-      } else {
-        bgImageDeco = DecorationImage(image: FileImage(File(_bgImageUrl)), fit: BoxFit.cover);
+    if (activeBgImg.isNotEmpty) {
+      if (activeBgImg.startsWith('http')) {
+        bgImageDeco = DecorationImage(image: NetworkImage(activeBgImg), fit: BoxFit.cover);
+      } else if (File(activeBgImg).existsSync()) {
+        bgImageDeco = DecorationImage(image: FileImage(File(activeBgImg)), fit: BoxFit.cover);
       }
     }
 
-    BoxDecoration backgroundDecoration = BoxDecoration(
+    final BoxDecoration backgroundDecoration = BoxDecoration(
       color: _bgColor,
       image: bgImageDeco,
-      gradient: _gradientColors.length >= 2
+      gradient: (bgImageDeco == null && _gradientColors.length >= 2)
           ? LinearGradient(
-              begin: _gradientDirection == 'vertical' ? Alignment.topCenter : Alignment.centerLeft,
-              end: _gradientDirection == 'vertical' ? Alignment.bottomCenter : Alignment.centerRight,
+              begin: _gradientDirection == 'horizontal' ? Alignment.centerLeft : Alignment.topCenter,
+              end: _gradientDirection == 'horizontal' ? Alignment.centerRight : Alignment.bottomCenter,
               colors: _gradientColors,
             )
           : null,
@@ -579,6 +563,16 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           autofocus: true,
           onKeyEvent: (KeyEvent event) {
             if (event is KeyDownEvent) {
+              if (_showDebugConsole) {
+                if (event.logicalKey == LogicalKeyboardKey.escape) {
+                  setState(() => _showDebugConsole = false);
+                }
+                return; // Let TextField inside Debug Console handle typing safely!
+              }
+              if (event.logicalKey == LogicalKeyboardKey.keyD) {
+                setState(() => _showDebugConsole = true);
+                return;
+              }
               if (_mathCurve == 'vertical') {
                 if (event.logicalKey == LogicalKeyboardKey.arrowUp) _rotate(-1);
                 if (event.logicalKey == LogicalKeyboardKey.arrowDown) _rotate(1);
@@ -596,17 +590,17 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           },
           child: Stack(
             children: [
-              // 1. Generic Overlays (Text, Lines, Custom Buttons)
+              // 1. Generic Overlays
               ..._overlays.map((ov) => _buildGenericOverlay(ov, size)),
 
-              // 2. Parametric Apps Deck
+              // 2. Apps Deck
               if (_apps.isNotEmpty)
                 ...List.generate(_apps.length, (index) {
                   final isSelected = index == _selectedIndex;
                   final pos = _computeItemPosition(index, size);
                   final double scale = isSelected ? _focusedScale : _unfocusedScale;
                   final double opacity = isSelected ? 1.0 : _unfocusedOpacity;
-                  final double baseSize = 56.0;
+                  final double baseSize = 58.0;
                   final double currentSize = baseSize * scale;
 
                   return AnimatedPositioned(
@@ -621,7 +615,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                           if (isSelected) {
                             _launchApp(_apps[index]);
                           } else {
-                            setState(() { _selectedIndex = index; });
+                            setState(() => _selectedIndex = index);
                           }
                         },
                         child: AnimatedContainer(
@@ -639,9 +633,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                             boxShadow: isSelected
                                 ? [
                                     BoxShadow(
-                                      color: _apps[index]['color'].withOpacity(0.8),
-                                      blurRadius: 28,
-                                      spreadRadius: 4,
+                                      color: _apps[index]['color'].withOpacity(0.85),
+                                      blurRadius: 30,
+                                      spreadRadius: 5,
                                     )
                                   ]
                                 : [],
@@ -659,18 +653,18 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   );
                 }),
 
-              // 3. Selected App Label Floating under deck
+              // 3. Selected App Label
               if (selectedApp != null)
                 Positioned(
                   left: 0,
                   right: 0,
-                  top: (size.height * _originY) + 48,
+                  top: (size.height * _originY) + 52,
                   child: Center(
                     child: Text(
                       selectedApp['name'],
                       style: const TextStyle(
                         fontSize: 22,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w900,
                         color: Colors.white,
                         letterSpacing: 1.5,
                       ),
@@ -678,8 +672,43 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   ),
                 ),
 
-              // 4. Protected AS-INVENTIONS Vault HUD (Topmost Layer)
+              // 4. Protected AS-INVENTIONS Vault HUD (Triple-Click to open Debug Console!)
               _buildProtectedLogoHud(size),
+
+              // 5. Hidden Developer Console Overlay
+              if (_showDebugConsole)
+                CastidoDebugConsole(
+                  serverIp: _devServer.localIp,
+                  serverPort: _devServer.port,
+                  currentThemeName: _themeName,
+                  lastError: _lastJsonError,
+                  accentColor: _accentColor,
+                  onClose: () => setState(() => _showDebugConsole = false),
+                  onReload: () => _loadExternalJsonTheme(),
+                  onSelectPreset: (file) async {
+                    final f = File('themes/$file');
+                    if (await f.exists()) {
+                      await File('theme.json').writeAsString(await f.readAsString());
+                      setState(() => _manualWallpaperPath = '');
+                      await _loadExternalJsonTheme();
+                    }
+                  },
+                  onSetWallpaperUrl: (url) => _applyWallpaperFromInput(url),
+                  onClearWallpaper: () async {
+                    setState(() {
+                      _manualWallpaperPath = '';
+                      _bgImageUrl = '';
+                    });
+                    if (File('cached_wallpaper.jpg').existsSync()) {
+                      File('cached_wallpaper.jpg').deleteSync();
+                    }
+                    _notify("Wallpaper Cleared!");
+                  },
+                  onRunSystemTool: (cmd) {
+                    Process.start('bash', ['-c', cmd]);
+                    _notify("Opening Tool...");
+                  },
+                ),
             ],
           ),
         ),
@@ -691,17 +720,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     double? left, right, top, bottom;
 
     switch (_logoAnchor) {
-      case 'top-right':
-        right = 45; top = 30; break;
-      case 'center':
-        left = size.width / 2 - 40; top = 40; break;
-      case 'bottom-left':
-        left = 45; bottom = 35; break;
-      case 'bottom-right':
-        right = 45; bottom = 35; break;
+      case 'top-right': right = 45; top = 30; break;
+      case 'center': left = size.width / 2 - 40; top = 40; break;
+      case 'bottom-left': left = 45; bottom = 35; break;
+      case 'bottom-right': right = 45; bottom = 35; break;
       case 'top-left':
-      default:
-        left = 45; top = 30; break;
+      default: left = 45; top = 30; break;
     }
 
     Widget logoImage = Image.asset(
@@ -724,57 +748,71 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       right: right,
       top: top,
       bottom: bottom,
-      child: Opacity(
-        opacity: _logoOpacity,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            logoImage,
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    const Text(
-                      'CASTIDO',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 2.5,
-                        fontSize: 18,
+      child: GestureDetector(
+        onTap: () {
+          final now = DateTime.now();
+          if (now.difference(_lastLogoTap).inMilliseconds < 1200) {
+            _logoTapCount++;
+          } else {
+            _logoTapCount = 1;
+          }
+          _lastLogoTap = now;
+          if (_logoTapCount >= 3) {
+            _logoTapCount = 0;
+            setState(() => _showDebugConsole = !_showDebugConsole);
+          }
+        },
+        child: Opacity(
+          opacity: _logoOpacity,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              logoImage,
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const Text(
+                        'CASTIDO',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 2.5,
+                          fontSize: 18,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 5),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: _accentColor.withOpacity(0.25),
-                        borderRadius: BorderRadius.circular(4),
+                      const SizedBox(width: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: _accentColor.withOpacity(0.25),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '2.0',
+                          style: TextStyle(color: _accentColor, fontWeight: FontWeight.bold, fontSize: 10),
+                        ),
                       ),
-                      child: Text(
-                        '2.0',
-                        style: TextStyle(color: _accentColor, fontWeight: FontWeight.bold, fontSize: 10),
-                      ),
-                    ),
-                  ],
-                ),
-                Text(
-                  'BY AS-INVENTIONS',
-                  style: TextStyle(
-                    color: _accentColor.withOpacity(0.8),
-                    letterSpacing: 1.8,
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w700,
+                    ],
                   ),
-                ),
-              ],
-            ),
-          ],
+                  Text(
+                    'BY AS-INVENTIONS',
+                    style: TextStyle(
+                      color: _accentColor.withOpacity(0.8),
+                      letterSpacing: 1.8,
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
-

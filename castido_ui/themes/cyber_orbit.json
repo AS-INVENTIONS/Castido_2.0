@@ -1,0 +1,30 @@
+{
+  "themeName": "Cyber Orbit Classic",
+  "accentColor": "#00E5FF",
+  "background": {
+    "type": "gradient",
+    "gradientColors": ["#020617", "#090D16", "#000000"],
+    "direction": "vertical"
+  },
+  "overlays": [
+    { "type": "clock", "position": { "x": "88%", "y": "6%" }, "fontSize": 32, "color": "#FFFFFF" }
+  ],
+  "logo": { "anchor": "top-left", "opacity": 0.95, "tint": "auto" },
+  "appsDeck": {
+    "mathCurve": "circle",
+    "origin": { "x": "50%", "y": "58%" },
+    "spacing": 185,
+    "focusedScale": 1.4,
+    "unfocusedScale": 0.85,
+    "unfocusedOpacity": 0.6,
+    "cardShape": "circle",
+    "cardRadius": 28
+  },
+  "apps": [
+    { "name": "YouTube", "icon": "play", "color": "#FF334B", "command": "" },
+    { "name": "JioTV", "icon": "tv", "color": "#0091FF", "command": "" },
+    { "name": "XINO 4.0", "icon": "robot", "color": "#00F5D4", "command": "" },
+    { "name": "Media", "icon": "movie", "color": "#B5179E", "command": "" },
+    { "name": "Settings", "icon": "settings", "color": "#FFB703", "command": "" }
+  ]
+}
