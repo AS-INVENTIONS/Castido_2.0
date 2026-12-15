@@ -420,23 +420,26 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     final double posX = _parseCoordinate(pos['x'], size.width);
     final double posY = _parseCoordinate(pos['y'], size.height);
     final String anchor = pos['anchor'] ?? 'center';
+    final bool hasAction = overlay['action'] != null || overlay['command'] != null || overlay['cmd'] != null;
 
     Widget childWidget;
 
     switch (type) {
       case 'icon':
       case 'icon_button':
-        final IconData icon = _getIconData(overlay['icon'] ?? 'arrow_forward');
-        final double iconSize = (overlay['size'] as num?)?.toDouble() ?? 24.0;
+        final IconData icon = _getIconData(overlay['icon'] ?? 'search');
+        final double iconSize = (overlay['size'] as num?)?.toDouble() ??
+            (overlay['fontSize'] as num?)?.toDouble() ?? 26.0;
         final Color iconColor = _parseColor(overlay['color'], fallback: Colors.white);
         final Color? bgColor = overlay['bg'] != null ? _parseColor(overlay['bg']) : null;
-        final double radius = (overlay['radius'] as num?)?.toDouble() ?? 8.0;
+        final double radius = (overlay['radius'] as num?)?.toDouble() ?? 10.0;
 
         childWidget = Container(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: bgColor,
             borderRadius: BorderRadius.circular(radius),
+            border: hasAction ? Border.all(color: iconColor.withOpacity(0.5), width: 1.5) : null,
           ),
           child: Icon(icon, size: iconSize, color: iconColor),
         );
@@ -451,24 +454,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         break;
 
       case 'clock':
-        childWidget = Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              _timeString,
-              style: TextStyle(
-                fontSize: (overlay['fontSize'] as num?)?.toDouble() ?? 32.0,
-                fontWeight: FontWeight.w800,
-                color: _parseColor(overlay['color'], fallback: Colors.white),
-                letterSpacing: 1.5,
-              ),
-            ),
-            Text(
-              _dateString,
-              style: const TextStyle(fontSize: 13, color: Colors.white54),
-            ),
-          ],
+        childWidget = Text(
+          _timeString,
+          style: TextStyle(
+            fontSize: (overlay['fontSize'] as num?)?.toDouble() ?? 32.0,
+            fontWeight: FontWeight.w800,
+            color: _parseColor(overlay['color'], fallback: Colors.white),
+            letterSpacing: 1.5,
+          ),
         );
         break;
 
@@ -478,7 +471,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         final double fSize = (overlay['fontSize'] as num?)?.toDouble() ?? 24.0;
         final bool bold = overlay['bold'] ?? false;
         final bool underline = overlay['underline'] ?? false;
-        final double spacing = (overlay['letterSpacing'] as num?)?.toDouble() ?? 2.0;
+        final double spacing = (overlay['letterSpacing'] as num?)?.toDouble() ?? (bold ? 2.5 : 1.2);
         final Color textColor = _parseColor(overlay['color'], fallback: Colors.white);
 
         childWidget = Column(
@@ -488,40 +481,51 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
               txt,
               style: TextStyle(
                 fontSize: fSize,
-                fontWeight: bold ? FontWeight.w900 : FontWeight.w500,
+                fontWeight: bold ? FontWeight.w900 : FontWeight.w600,
                 color: textColor,
                 letterSpacing: spacing,
               ),
             ),
             if (underline) ...[
               const SizedBox(height: 4),
-              Container(
-                width: fSize * 2.8,
-                height: 3.5,
-                color: textColor.withOpacity(0.8),
-              ),
+              Container(width: fSize * 2.8, height: 3.5, color: textColor.withOpacity(0.8)),
             ],
           ],
         );
         break;
     }
 
-    // Clean Bug-Free Positioned Overlay
+    final Offset shift = anchor == 'left'
+        ? Offset.zero
+        : (anchor == 'right' ? const Offset(-1.0, 0.0) : const Offset(-0.5, -0.5));
+
     return Positioned(
       left: posX,
       top: posY,
       child: FractionalTranslation(
-        translation: const Offset(-0.5, -0.5),
-        child: childWidget,
+        translation: shift,
+        child: MouseRegion(
+          cursor: hasAction ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: hasAction ? () => _handleOverlayAction(overlay) : null,
+            child: childWidget,
+          ),
+        ),
       ),
     );
   }
 
   IconData _getIconData(String? iconName) {
     switch (iconName?.toLowerCase()) {
+      case 'arrow_upward':
+      case 'arrow_up': return Icons.arrow_upward_rounded;
+      case 'arrow_downward':
+      case 'arrow_down': return Icons.arrow_downward_rounded;
       case 'arrow_forward':
-      case 'arrow_right': return Icons.arrow_forward_ios_rounded;
-      case 'arrow_back': return Icons.arrow_back_ios_rounded;
+      case 'arrow_right': return Icons.arrow_forward_rounded;
+      case 'arrow_back':
+      case 'arrow_left': return Icons.arrow_back_rounded;
       case 'search': return Icons.search_rounded;
       case 'home': return Icons.home_rounded;
       case 'tv': return Icons.tv_rounded;
