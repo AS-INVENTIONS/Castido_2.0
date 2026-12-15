@@ -217,6 +217,28 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                 const SizedBox(height: 8),
                 Row(
                   children: [
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1E293B),
+                        foregroundColor: widget.accentColor,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                      ),
+                      onPressed: () async {
+                        try {
+                          final result = await Process.run("zenity", ["--file-selection", "--file-filter=Images (png jpg jpeg) | *.png *.jpg *.jpeg"]);
+                          if (result.exitCode == 0) {
+                            final path = result.stdout.toString().trim();
+                            if (path.isNotEmpty) {
+                              _wallpaperCtrl.text = path;
+                              widget.onSetWallpaperUrl(path);
+                            }
+                          }
+                        } catch (_) {}
+                      },
+                      icon: const Icon(Icons.folder_open_rounded, size: 18),
+                      label: const Text('Browse'),
+                    ),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: TextField(
                         controller: _wallpaperCtrl,

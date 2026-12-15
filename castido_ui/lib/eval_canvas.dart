@@ -62,6 +62,7 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
     try {
       final compiler = Compiler();
       compiler.addPlugin(flutterEvalPlugin);
+      compiler.entrypoints = [main.dart];
 
       final program = compiler.compile({
         'castido_theme': {
