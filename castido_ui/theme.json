@@ -1,8 +1,35 @@
 {
-  "themeName": "Cyber Orbit Neon",
-  "backgroundColor": "#04060A",
+  "themeName": "Universal Apple-Cinema",
+  "backgroundColor": "#030508",
   "accentColor": "#00E5FF",
-  "orbitRadius": 185,
+  "logoAnchor": "top-left",
+  "logoOpacity": 0.95,
+  "logoTint": "auto",
+
+  "heroCanvas": {
+    "enabled": true,
+    "mode": "selected_app_expand",
+    "opacity": 0.35
+  },
+
+  "clock": {
+    "enabled": true,
+    "x": "82%",
+    "y": "5%",
+    "fontSize": 34
+  },
+
+  "appsDeck": {
+    "mathCurve": "horizontal",
+    "origin": { "x": "50%", "y": "62%" },
+    "spacing": 135,
+    "focusedScale": 1.45,
+    "unfocusedScale": 0.85,
+    "unfocusedOpacity": 0.45,
+    "cardShape": "rounded",
+    "cardRadius": 22
+  },
+
   "apps": [
     {
       "name": "YouTube",
@@ -11,7 +38,7 @@
       "command": "chromium --kiosk https://youtube.com/tv"
     },
     {
-      "name": "JioTV (Live)",
+      "name": "JioTV Live",
       "icon": "tv",
       "color": "#0091FF",
       "command": "waydroid app launch com.jio.jioplay.tv"
@@ -42,3 +69,4 @@
     }
   ]
 }
+
