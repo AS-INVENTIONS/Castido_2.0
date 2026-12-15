@@ -1,0 +1,47 @@
+name: Build Castido 2.0 Linux
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Linux Build Dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Build Linux Desktop Release
+        working-directory: ./castido_ui
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get
+          flutter build linux --release
+
+      - name: Package Linux Binary
+        run: |
+          cd castido_ui/build/linux/x64/release/bundle
+          tar -czvf castido_2.0_linux_x64.tar.gz *
+          mv castido_2.0_linux_x64.tar.gz ../../../../../
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Castido-2.0-Linux-Executable
+          path: castido_2.0_linux_x64.tar.gz
+          retention-days: 5
