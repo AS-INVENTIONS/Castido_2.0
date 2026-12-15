@@ -3,8 +3,6 @@ name: Build Castido 2.0 Linux
 on:
   push:
     branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:
@@ -35,9 +33,7 @@ jobs:
 
       - name: Package Linux Binary
         run: |
-          cd castido_ui/build/linux/x64/release/bundle
-          tar -czvf castido_2.0_linux_x64.tar.gz *
-          mv castido_2.0_linux_x64.tar.gz ../../../../../
+          tar -czvf castido_2.0_linux_x64.tar.gz -C castido_ui/build/linux/x64/release/bundle .
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
