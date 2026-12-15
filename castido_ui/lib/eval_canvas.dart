@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:dart_eval/dart_eval.dart';
-import 'package:dart_eval/dart_eval_bridge.dart';
-import 'package:dart_eval/stdlib/core.dart';
 import 'package:flutter_eval/flutter_eval.dart';
 
 import 'security_guard.dart';
@@ -52,7 +50,6 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
     _runtime = null;
     _error = null;
 
-    // Layer 1: Pre-Flight Security Guard Scan
     final report = CastidoSecurityGuard.scanScript(widget.scriptCode);
     if (!report.isSafe) {
       setState(() {
@@ -63,7 +60,6 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
     }
 
     try {
-      // Layer 2: Compile once into isolated dart_eval Runtime (Zero OS Permissions)
       final compiler = Compiler();
       compiler.addPlugin(flutterEvalPlugin);
 
@@ -133,36 +129,33 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
     }
 
     try {
-      // Pass arguments & safe $Closure bridge via runtime.args (dart_eval 1.0.2 API)
-      _runtime!.args = [
-        $double(_t),
-        $String(_searchQuery),
-        $int(_selectedIndex),
-        $Closure((runtime, target, args) {
-          final action = args[0]?.$value?.toString() ?? '';
-          final payload = args[1]?.$value?.toString() ?? '';
-
-          if (action == 'search') {
-            Future.microtask(() {
-              if (mounted) setState(() => _searchQuery = payload);
-            });
-          } else if (action == 'select_idx') {
-            final idx = int.tryParse(payload) ?? 0;
-            Future.microtask(() {
-              if (mounted) setState(() => _selectedIndex = idx);
-            });
-          } else {
-            widget.onBridgeTrigger(action, payload);
-          }
-          return null;
-        }),
-      ];
-
+      // dart_eval 1.0.2 executeLib with named arguments map
       final result = _runtime!.executeLib(
         'package:castido_theme/main.dart',
         'buildUI',
+        arguments: {
+          't': _t,
+          'query': _searchQuery,
+          'selectedIdx': _selectedIndex,
+          'castidoTrigger': (String action, String payload) {
+            if (action == 'search') {
+              Future.microtask(() {
+                if (mounted) setState(() => _searchQuery = payload);
+              });
+            } else if (action == 'select_idx') {
+              final idx = int.tryParse(payload) ?? 0;
+              Future.microtask(() {
+                if (mounted) setState(() => _selectedIndex = idx);
+              });
+            } else {
+              widget.onBridgeTrigger(action, payload);
+            }
+          },
+        },
       );
-      return (result as $Value).$value as Widget;
+
+      final widgetRes = result is $Value ? result.$value : result;
+      return widgetRes as Widget;
     } catch (e) {
       return Center(
         child: Text(
