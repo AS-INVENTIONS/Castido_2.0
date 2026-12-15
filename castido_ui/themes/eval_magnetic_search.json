@@ -1,0 +1,16 @@
+{
+  "themeName": "Eval Magnetic Search Lab",
+  "mode": "eval",
+  "accentColor": "#00F5D4",
+  "background": {
+    "type": "gradient",
+    "gradientColors": ["#020617", "#0F172A", "#1E1B4B"],
+    "direction": "vertical"
+  },
+  "logo": {
+    "anchor": "top-left",
+    "opacity": 0.95,
+    "tint": "auto"
+  },
+  "script": "import 'dart:math';\nimport 'package:flutter/material.dart';\nimport 'package:castido/bridge.dart';\n\nWidget buildUI(double t, String query, int selectedIdx) {\n  final names = ['YouTube', 'JioTV', 'XINO', 'Terminal', 'Music', 'Settings'];\n  final cmds = ['chromium https://youtube.com/tv', '', '', 'x-terminal-emulator', 'mpv', ''];\n  final colors = [Color(0xFFFF334B), Color(0xFF0091FF), Color(0xFF00F5D4), Color(0xFF38EF7D), Color(0xFFB5179E), Color(0xFFFFB703)];\n  final q = query.trim().toLowerCase();\n\n  final List<Widget> appWidgets = [];\n  for (int i = 0; i < names.length; i++) {\n    final nameLower = names[i].toLowerCase();\n    double match = 0.0;\n    if (q.isNotEmpty) {\n      if (nameLower == q) {\n        match = 1.0;\n      } else if (nameLower.startsWith(q)) {\n        match = 0.4 + (0.55 * (q.length / nameLower.length));\n      } else if (nameLower.contains(q)) {\n        match = 0.35;\n      }\n    }\n    final double roamX = 560.0 + sin(t * 1.4 + i * 1.3) * 360.0;\n    final double roamY = 430.0 + cos(t * 1.1 + i * 1.7) * 180.0;\n    final double targetX = 560.0 + ((i - 2.5) * 20.0);\n    final double targetY = 175.0;\n    final double x = ((1.0 - match) * roamX) + (match * targetX);\n    final double y = ((1.0 - match) * roamY) + (match * targetY);\n    final double boxSize = 72.0 + (match * 34.0);\n\n    appWidgets.add(\n      Positioned(\n        left: x - (boxSize / 2),\n        top: y - (boxSize / 2),\n        child: ElevatedButton(\n          style: ElevatedButton.styleFrom(\n            backgroundColor: colors[i],\n            foregroundColor: Colors.white,\n            minimumSize: Size(boxSize, boxSize),\n            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),\n          ),\n          onPressed: () {\n            castidoTrigger('launch_cmd', cmds[i]);\n          },\n          child: Text(names[i], style: TextStyle(fontSize: 12 + (match * 4), fontWeight: FontWeight.bold)),\n        ),\n      ),\n    );\n  }\n\n  return Stack(\n    children: [\n      Positioned(\n        left: 340,\n        top: 60,\n        child: SizedBox(\n          width: 440,\n          child: TextField(\n            style: TextStyle(color: Colors.white, fontSize: 18),\n            decoration: InputDecoration(\n              hintText: 'Type app name (e.g. youtube, xino)...',\n              hintStyle: TextStyle(color: Colors.white54),\n              filled: true,\n              fillColor: Color(0xFF0F172A),\n              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),\n            ),\n            onChanged: (val) {\n              castidoTrigger('search', val);\n            },\n          ),\n        ),\n      ),\n      ...appWidgets,\n    ],\n  );\n}"
+}

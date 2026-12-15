@@ -5,9 +5,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'math_engine.dart';
 import 'dev_server.dart';
 import 'debug_console.dart';
+import 'eval_canvas.dart';
+import 'security_guard.dart';
 
 void main() {
   runApp(const CastidoOSApp());
@@ -19,7 +20,7 @@ class CastidoOSApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Castido 2.0 - Universal Canvas Engine',
+      title: 'Castido 2.0 - Universal OS',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF030508),
@@ -48,6 +49,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   int _logoTapCount = 0;
   DateTime _lastLogoTap = DateTime.now();
 
+  // Engine Mode: "canvas" (Native Fast JSON) or "eval" (Full Flutter Script Sandbox)
+  String _engineMode = "canvas";
+  String _evalScript = "";
+
   // Theme State
   String _themeName = "Default Canvas";
   Color _accentColor = const Color(0xFF00E5FF);
@@ -59,11 +64,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   String _bgImageUrl = "";
   String _manualWallpaperPath = "";
 
-  // Overlays & Apps
+  // Native Canvas Overlays & Apps
   List<Map<String, dynamic>> _overlays = [];
   String _mathCurve = "horizontal";
-  String _formulaX = "";
-  String _formulaY = "";
   double _originX = 0.5;
   double _originY = 0.62;
   double _spacing = 120.0;
@@ -74,7 +77,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   double _cardRadius = 16.0;
   List<Map<String, dynamic>> _apps = [];
 
-  // Protected Logo HUD
+  // Protected AS-INVENTIONS Logo HUD (Immutable Top Layer)
   String _logoAnchor = "top-left";
   double _logoOpacity = 0.95;
   String _logoTint = "auto";
@@ -97,12 +100,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       port: 2026,
       getStatus: () => {
         'status': 'ok',
+        'mode': _engineMode,
         'themeName': _themeName,
         'lastError': _lastJsonError,
       },
       onApplyThemeJson: (rawJson) async {
         try {
-          jsonDecode(rawJson); // Validate JSON first
+          jsonDecode(rawJson);
           await File('theme.json').writeAsString(rawJson);
           await _loadExternalJsonTheme();
           return null;
@@ -120,12 +124,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         }
         return false;
       },
-      onApplyWallpaperUrl: (url) async {
-        await _applyWallpaperFromInput(url);
-      },
+      onApplyWallpaperUrl: (url) async => await _applyWallpaperFromInput(url),
       onUploadWallpaperBytes: (bytes) async {
-        final file = File('cached_wallpaper.jpg');
-        await file.writeAsBytes(bytes);
+        await File('cached_wallpaper.jpg').writeAsBytes(bytes);
         setState(() => _manualWallpaperPath = 'cached_wallpaper.jpg');
         _notify("Wallpaper Uploaded & Saved Offline!");
       },
@@ -153,10 +154,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       if (response.statusCode == 200) {
         final bytes = await response.fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
         await File('cached_wallpaper.jpg').writeAsBytes(bytes);
-        await File('cached_wallpaper.meta').writeAsString(url);
-        if (mounted) {
-          setState(() => _bgImageUrl = 'cached_wallpaper.jpg');
-        }
+        if (mounted) setState(() => _bgImageUrl = 'cached_wallpaper.jpg');
       }
     } catch (_) {}
   }
@@ -166,7 +164,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       _notify("Downloading Wallpaper...");
       await _autoCacheOfflineWallpaper(input);
       setState(() => _manualWallpaperPath = 'cached_wallpaper.jpg');
-      _notify("Wallpaper Saved for Offline Boot!");
+      _notify("Wallpaper Saved Offline!");
     } else if (File(input).existsSync()) {
       setState(() => _manualWallpaperPath = input);
       _notify("Local Wallpaper Applied!");
@@ -187,6 +185,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           _themeName = data['themeName'] ?? _themeName;
           _accentColor = _parseColor(data['accentColor'], fallback: _accentColor);
 
+          // Engine Mode check (Native Canvas vs flutter_eval Script)
+          _evalScript = data['script']?.toString() ?? '';
+          _engineMode = (data['mode'] == 'eval' || _evalScript.isNotEmpty) ? 'eval' : 'canvas';
+
           // Background
           if (data['background'] != null) {
             final bg = data['background'];
@@ -194,9 +196,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
             final String imgInput = bg['image'] ?? '';
             if (imgInput.isNotEmpty) {
               if (imgInput.startsWith('http')) {
-                if (File('cached_wallpaper.jpg').existsSync()) {
-                  _bgImageUrl = 'cached_wallpaper.jpg';
-                }
+                if (File('cached_wallpaper.jpg').existsSync()) _bgImageUrl = 'cached_wallpaper.jpg';
                 _autoCacheOfflineWallpaper(imgInput);
               } else {
                 _bgImageUrl = imgInput;
@@ -235,8 +235,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
             _unfocusedOpacity = (deck['unfocusedOpacity'] as num?)?.toDouble() ?? _unfocusedOpacity;
             _cardShape = deck['cardShape'] ?? _cardShape;
             _cardRadius = (deck['cardRadius'] as num?)?.toDouble() ?? _cardRadius;
-            _formulaX = deck['formulaX'] ?? '';
-            _formulaY = deck['formulaY'] ?? '';
             if (deck['origin'] != null) {
               _originX = _parsePercent(deck['origin']['x'], 0.5);
               _originY = _parsePercent(deck['origin']['y'], 0.62);
@@ -257,11 +255,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           _selectedIndex = 0;
         });
 
-        _notify("Theme '$_themeName' Active!");
+        _notify("Theme '$_themeName' [$_engineMode mode] Active!");
       }
     } catch (e) {
       setState(() => _lastJsonError = e.toString());
-      _notify("JSON Error! Press D for Debug Console");
+      _notify("JSON Error! Triple-Click Logo for Debug Console");
     }
   }
 
@@ -295,6 +293,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     }
   }
 
+  void _safeRunShell(String cmd) {
+    if (!CastidoSecurityGuard.isShellCommandSafe(cmd)) {
+      _notify("Blocked Unsafe Shell Command!");
+      return;
+    }
+    Process.run('bash', ['-c', cmd]);
+  }
+
   void _handleOverlayAction(Map<String, dynamic> overlay) {
     final action = overlay['action']?.toString().toLowerCase();
     final cmd = overlay['command'] ?? overlay['cmd'];
@@ -309,10 +315,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       _loadExternalJsonTheme();
     } else if (action == 'debug') {
       setState(() => _showDebugConsole = !_showDebugConsole);
+    } else if (action == 'launch_cmd' && cmd != null) {
+      _safeRunShell(cmd.toString());
+      _notify("Launching...");
+      return;
     }
 
     if (cmd != null && cmd.toString().isNotEmpty) {
-      Process.run('bash', ['-c', cmd.toString()]);
+      _safeRunShell(cmd.toString());
       _notify("Executed: $cmd");
     }
   }
@@ -356,7 +366,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   void _launchApp(Map<String, dynamic> app) {
     final cmd = app['cmd'] as String?;
     if (cmd != null && cmd.isNotEmpty) {
-      Process.run('bash', ['-c', cmd]);
+      _safeRunShell(cmd);
     }
     _notify("Launching ${app['name']}...");
   }
@@ -366,20 +376,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     final int dist = index - _selectedIndex;
 
     switch (_mathCurve) {
-      case 'custom':
-        final mathVars = {
-          'dist': dist.toDouble(),
-          'spacing': _spacing,
-          'w': size.width,
-          'h': size.height,
-        };
-        final customX = CastidoMathEngine.evaluate(_formulaX, mathVars);
-        final customY = CastidoMathEngine.evaluate(_formulaY, mathVars);
-        return Offset(origin.dx + customX, origin.dy + customY);
-
       case 'vertical':
         return Offset(origin.dx, origin.dy + (dist * _spacing));
-
       case 'circle':
         final angleStep = (2 * math.pi) / _apps.length;
         final currentAngle = dist * angleStep - (math.pi / 2);
@@ -387,13 +385,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           origin.dx + _spacing * math.cos(currentAngle),
           origin.dy + _spacing * math.sin(currentAngle),
         );
-
       case 'arc':
         return Offset(
           origin.dx + (dist * _spacing),
           origin.dy + (math.pow(dist.abs(), 1.6) * 18.0),
         );
-
       case 'horizontal':
       default:
         return Offset(origin.dx + (dist * _spacing), origin.dy);
@@ -567,115 +563,142 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                 if (event.logicalKey == LogicalKeyboardKey.escape) {
                   setState(() => _showDebugConsole = false);
                 }
-                return; // Let TextField inside Debug Console handle typing safely!
+                return;
               }
+              // Do not intercept keys if user is typing inside an eval TextField!
+              final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
+              if (focusedWidget is EditableText) {
+                if (event.logicalKey == LogicalKeyboardKey.escape) {
+                  _focusNode.requestFocus();
+                }
+                return;
+              }
+
               if (event.logicalKey == LogicalKeyboardKey.keyD) {
                 setState(() => _showDebugConsole = true);
                 return;
               }
-              if (_mathCurve == 'vertical') {
-                if (event.logicalKey == LogicalKeyboardKey.arrowUp) _rotate(-1);
-                if (event.logicalKey == LogicalKeyboardKey.arrowDown) _rotate(1);
-              } else {
-                if (event.logicalKey == LogicalKeyboardKey.arrowLeft) _rotate(-1);
-                if (event.logicalKey == LogicalKeyboardKey.arrowRight) _rotate(1);
-              }
-              if (event.logicalKey == LogicalKeyboardKey.enter ||
-                  event.logicalKey == LogicalKeyboardKey.select) {
-                if (selectedApp != null) _launchApp(selectedApp);
-              } else if (event.logicalKey == LogicalKeyboardKey.keyR) {
+              if (event.logicalKey == LogicalKeyboardKey.keyR) {
                 _loadExternalJsonTheme();
+                return;
+              }
+
+              if (_engineMode == 'canvas') {
+                if (_mathCurve == 'vertical') {
+                  if (event.logicalKey == LogicalKeyboardKey.arrowUp) _rotate(-1);
+                  if (event.logicalKey == LogicalKeyboardKey.arrowDown) _rotate(1);
+                } else {
+                  if (event.logicalKey == LogicalKeyboardKey.arrowLeft) _rotate(-1);
+                  if (event.logicalKey == LogicalKeyboardKey.arrowRight) _rotate(1);
+                }
+                if (event.logicalKey == LogicalKeyboardKey.enter ||
+                    event.logicalKey == LogicalKeyboardKey.select) {
+                  if (selectedApp != null) _launchApp(selectedApp);
+                }
               }
             }
           },
           child: Stack(
             children: [
-              // 1. Generic Overlays
-              ..._overlays.map((ov) => _buildGenericOverlay(ov, size)),
+              // MODE A: Full flutter_eval Script Sandbox Canvas
+              if (_engineMode == 'eval')
+                Positioned.fill(
+                  child: CastidoEvalCanvas(
+                    scriptCode: _evalScript,
+                    accentColor: _accentColor,
+                    onBridgeTrigger: (action, payload) {
+                      _handleOverlayAction({'action': action, 'command': payload});
+                    },
+                    onEvalError: (err) {
+                      setState(() => _lastJsonError = err);
+                    },
+                  ),
+                ),
 
-              // 2. Apps Deck
-              if (_apps.isNotEmpty)
-                ...List.generate(_apps.length, (index) {
-                  final isSelected = index == _selectedIndex;
-                  final pos = _computeItemPosition(index, size);
-                  final double scale = isSelected ? _focusedScale : _unfocusedScale;
-                  final double opacity = isSelected ? 1.0 : _unfocusedOpacity;
-                  final double baseSize = 58.0;
-                  final double currentSize = baseSize * scale;
+              // MODE B: Native Fast Declarative Canvas
+              if (_engineMode == 'canvas') ...[
+                ..._overlays.map((ov) => _buildGenericOverlay(ov, size)),
+                if (_apps.isNotEmpty)
+                  ...List.generate(_apps.length, (index) {
+                    final isSelected = index == _selectedIndex;
+                    final pos = _computeItemPosition(index, size);
+                    final double scale = isSelected ? _focusedScale : _unfocusedScale;
+                    final double opacity = isSelected ? 1.0 : _unfocusedOpacity;
+                    final double baseSize = 58.0;
+                    final double currentSize = baseSize * scale;
 
-                  return AnimatedPositioned(
-                    duration: const Duration(milliseconds: 280),
-                    curve: Curves.easeOutCubic,
-                    left: pos.dx - (currentSize / 2),
-                    top: pos.dy - (currentSize / 2),
-                    child: Opacity(
-                      opacity: opacity.clamp(0.0, 1.0),
-                      child: GestureDetector(
-                        onTap: () {
-                          if (isSelected) {
-                            _launchApp(_apps[index]);
-                          } else {
-                            setState(() => _selectedIndex = index);
-                          }
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 250),
-                          width: currentSize,
-                          height: currentSize,
-                          decoration: BoxDecoration(
-                            shape: _cardShape == 'circle' ? BoxShape.circle : BoxShape.rectangle,
-                            borderRadius: _cardShape == 'circle' ? null : BorderRadius.circular(_cardRadius),
-                            color: _apps[index]['color'],
-                            border: Border.all(
-                              color: isSelected ? Colors.white : Colors.transparent,
-                              width: isSelected ? 3.0 : 0.0,
+                    return AnimatedPositioned(
+                      duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeOutCubic,
+                      left: pos.dx - (currentSize / 2),
+                      top: pos.dy - (currentSize / 2),
+                      child: Opacity(
+                        opacity: opacity.clamp(0.0, 1.0),
+                        child: GestureDetector(
+                          onTap: () {
+                            if (isSelected) {
+                              _launchApp(_apps[index]);
+                            } else {
+                              setState(() => _selectedIndex = index);
+                            }
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 250),
+                            width: currentSize,
+                            height: currentSize,
+                            decoration: BoxDecoration(
+                              shape: _cardShape == 'circle' ? BoxShape.circle : BoxShape.rectangle,
+                              borderRadius: _cardShape == 'circle' ? null : BorderRadius.circular(_cardRadius),
+                              color: _apps[index]['color'],
+                              border: Border.all(
+                                color: isSelected ? Colors.white : Colors.transparent,
+                                width: isSelected ? 3.0 : 0.0,
+                              ),
+                              boxShadow: isSelected
+                                  ? [
+                                      BoxShadow(
+                                        color: _apps[index]['color'].withOpacity(0.85),
+                                        blurRadius: 30,
+                                        spreadRadius: 5,
+                                      )
+                                    ]
+                                  : [],
                             ),
-                            boxShadow: isSelected
-                                ? [
-                                    BoxShadow(
-                                      color: _apps[index]['color'].withOpacity(0.85),
-                                      blurRadius: 30,
-                                      spreadRadius: 5,
-                                    )
-                                  ]
-                                : [],
-                          ),
-                          child: Center(
-                            child: Icon(
-                              _getIconData(_apps[index]['icon']),
-                              size: currentSize * 0.52,
-                              color: Colors.white,
+                            child: Center(
+                              child: Icon(
+                                _getIconData(_apps[index]['icon']),
+                                size: currentSize * 0.52,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                }),
-
-              // 3. Selected App Label
-              if (selectedApp != null)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: (size.height * _originY) + 52,
-                  child: Center(
-                    child: Text(
-                      selectedApp['name'],
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                        letterSpacing: 1.5,
+                    );
+                  }),
+                if (selectedApp != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: (size.height * _originY) + 52,
+                    child: Center(
+                      child: Text(
+                        selectedApp['name'],
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          letterSpacing: 1.5,
+                        ),
                       ),
                     ),
                   ),
-                ),
+              ],
 
-              // 4. Protected AS-INVENTIONS Vault HUD (Triple-Click to open Debug Console!)
+              // Protected AS-INVENTIONS Vault HUD (Always Immutable Top Layer!)
               _buildProtectedLogoHud(size),
 
-              // 5. Hidden Developer Console Overlay
+              // Hidden Developer Console Overlay
               if (_showDebugConsole)
                 CastidoDebugConsole(
                   serverIp: _devServer.localIp,
@@ -705,7 +728,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                     _notify("Wallpaper Cleared!");
                   },
                   onRunSystemTool: (cmd) {
-                    Process.start('bash', ['-c', cmd]);
+                    _safeRunShell(cmd);
                     _notify("Opening Tool...");
                   },
                 ),

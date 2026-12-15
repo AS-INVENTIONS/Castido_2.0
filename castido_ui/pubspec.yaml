@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  dart_eval: ^0.8.2
+  flutter_eval: ^0.8.1
 
 dev_dependencies:
   flutter_test:
