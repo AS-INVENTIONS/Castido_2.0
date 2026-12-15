@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,7 +18,7 @@ class CastidoOSApp extends StatelessWidget {
       title: 'Castido 2.0 - AS-INVENTIONS',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF05070B),
+        scaffoldBackgroundColor: const Color(0xFF04060A),
       ),
       home: const CastidoHomeScreen(),
     );
@@ -30,21 +32,16 @@ class CastidoHomeScreen extends StatefulWidget {
   State<CastidoHomeScreen> createState() => _CastidoHomeScreenState();
 }
 
-class _CastidoHomeScreenState extends State<CastidoHomeScreen>
-    with SingleTickerProviderStateMixin {
+class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   late Timer _clockTimer;
   String _timeString = '';
   String _dateString = '';
 
-  // Castido Data Bus Mock Apps
-  final List<Map<String, dynamic>> _apps = [
-    {'name': 'YouTube', 'icon': Icons.play_arrow_rounded, 'color': const Color(0xFFFF334B)},
-    {'name': 'JioTV (Live)', 'icon': Icons.tv_rounded, 'color': const Color(0xFF0091FF)},
-    {'name': 'XINO Control', 'icon': Icons.smart_toy_rounded, 'color': const Color(0xFF00F5D4)},
-    {'name': 'Terminal', 'icon': Icons.terminal_rounded, 'color': const Color(0xFF38EF7D)},
-    {'name': 'Media Player', 'icon': Icons.movie_filter_rounded, 'color': const Color(0xFFB5179E)},
-    {'name': 'Settings', 'icon': Icons.settings_rounded, 'color': const Color(0xFFFFB703)},
-  ];
+  String _themeName = "Cyber Glow";
+  Color _backgroundColor = const Color(0xFF04060A);
+  Color _accentColor = const Color(0xFF00E5FF);
+  double _orbitRadius = 185.0;
+  List<Map<String, dynamic>> _apps = [];
 
   int _selectedIndex = 0;
   final FocusNode _focusNode = FocusNode();
@@ -52,8 +49,73 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
   @override
   void initState() {
     super.initState();
+    _loadDefaultTheme();
+    _loadExternalJsonTheme();
     _updateTime();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (timer) => _updateTime());
+  }
+
+  void _loadDefaultTheme() {
+    _apps = [
+      {'name': 'YouTube', 'icon': Icons.play_arrow_rounded, 'color': const Color(0xFFFF334B), 'cmd': 'chromium --kiosk https://youtube.com/tv'},
+      {'name': 'JioTV (Live)', 'icon': Icons.tv_rounded, 'color': const Color(0xFF0091FF), 'cmd': 'waydroid app launch com.jio.jioplay.tv'},
+      {'name': 'XINO Control', 'icon': Icons.smart_toy_rounded, 'color': const Color(0xFF00F5D4), 'cmd': 'echo XINO'},
+      {'name': 'Terminal', 'icon': Icons.terminal_rounded, 'color': const Color(0xFF38EF7D), 'cmd': 'x-terminal-emulator'},
+      {'name': 'Media Player', 'icon': Icons.movie_filter_rounded, 'color': const Color(0xFFB5179E), 'cmd': 'mpv'},
+      {'name': 'Settings', 'icon': Icons.settings_rounded, 'color': const Color(0xFFFFB703), 'cmd': ''},
+    ];
+  }
+
+  Future<void> _loadExternalJsonTheme() async {
+    try {
+      final file = File('theme.json');
+      if (await file.exists()) {
+        final content = await file.readAsString();
+        final dynamic data = jsonDecode(content);
+
+        setState(() {
+          _themeName = data['themeName'] ?? _themeName;
+          if (data['backgroundColor'] != null) {
+            _backgroundColor = Color(int.parse(data['backgroundColor'].replaceFirst('#', '0xFF')));
+          }
+          if (data['accentColor'] != null) {
+            _accentColor = Color(int.parse(data['accentColor'].replaceFirst('#', '0xFF')));
+          }
+          if (data['orbitRadius'] != null) {
+            _orbitRadius = (data['orbitRadius'] as num).toDouble();
+          }
+
+          if (data['apps'] != null) {
+            _apps = (data['apps'] as List).map((app) {
+              return {
+                'name': app['name'] ?? 'App',
+                'icon': _getIconData(app['icon']),
+                'color': Color(int.parse((app['color'] ?? '#00E5FF').replaceFirst('#', '0xFF'))),
+                'cmd': app['command'] ?? '',
+              };
+            }).toList();
+          }
+          _selectedIndex = 0;
+        });
+
+        _showNotification("Theme '$_themeName' Loaded via JSON!");
+      }
+    } catch (e) {
+      _showNotification("JSON Error: Using Default Theme");
+    }
+  }
+
+  IconData _getIconData(String? iconName) {
+    switch (iconName?.toLowerCase()) {
+      case 'tv': return Icons.tv_rounded;
+      case 'robot': return Icons.smart_toy_rounded;
+      case 'terminal': return Icons.terminal_rounded;
+      case 'movie': return Icons.movie_filter_rounded;
+      case 'settings': return Icons.settings_rounded;
+      case 'web': return Icons.language_rounded;
+      case 'music': return Icons.music_note_rounded;
+      default: return Icons.play_arrow_rounded;
+    }
   }
 
   void _updateTime() {
@@ -73,38 +135,38 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
   }
 
   void _rotate(int delta) {
+    if (_apps.isEmpty) return;
     setState(() {
       _selectedIndex = (_selectedIndex + delta) % _apps.length;
       if (_selectedIndex < 0) _selectedIndex += _apps.length;
     });
   }
 
-  void _launchApp(String name) {
+  void _showNotification(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: const Color(0xFF0F172A),
-        content: Row(
-          children: [
-            const Icon(Icons.bolt_rounded, color: Colors.cyanAccent),
-            const SizedBox(width: 10),
-            Text(
-              "Launching $name via AS-INVENTIONS Bus...",
-              style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-        duration: const Duration(milliseconds: 1500),
+        content: Text(msg, style: TextStyle(color: _accentColor, fontWeight: FontWeight.bold)),
+        duration: const Duration(milliseconds: 1400),
       ),
     );
+  }
+
+  void _launchApp(Map<String, dynamic> app) {
+    final cmd = app['cmd'] as String?;
+    if (cmd != null && cmd.isNotEmpty) {
+      Process.run('bash', ['-c', cmd]);
+    }
+    _showNotification("Launching ${app['name']}...");
   }
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    final centerOffset = Offset(size.width / 2, size.height * 0.63);
-    const double radius = 220.0;
+    final centerOffset = Offset(size.width / 2, size.height * 0.58);
 
     return Scaffold(
+      backgroundColor: _backgroundColor,
       body: KeyboardListener(
         focusNode: _focusNode,
         autofocus: true,
@@ -116,107 +178,81 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
               _rotate(1);
             } else if (event.logicalKey == LogicalKeyboardKey.enter ||
                 event.logicalKey == LogicalKeyboardKey.select) {
-              _launchApp(_apps[_selectedIndex]['name']);
+              _launchApp(_apps[_selectedIndex]);
+            } else if (event.logicalKey == LogicalKeyboardKey.keyR) {
+              _loadExternalJsonTheme();
             }
           }
         },
         child: Stack(
           children: [
-            // Ambient Cyan Glow in Background
             Positioned(
-              top: -80,
+              top: -100,
               left: size.width / 2 - 250,
               child: Container(
                 width: 500,
                 height: 350,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: const Color(0xFF00F5D4).withOpacity(0.06),
+                  color: _accentColor.withOpacity(0.06),
                 ),
               ),
             ),
 
-            // Top Status Bar: Official AS-INVENTIONS Logo & Clock
+            // Top Status Bar: Clean Symmetric Brand Text & Clock
             Positioned(
-              top: 30,
-              left: 45,
-              right: 45,
+              top: 36,
+              left: 55,
+              right: 55,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  // Official Logo + Brand Title
-                  Row(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 50,
-                        height: 50,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF00E5FF).withOpacity(0.5),
-                              blurRadius: 20,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: ClipOval(
-                          child: Image.asset(
-                            'assets/images/logo.png',
-                            fit: BoxFit.contain,
-                            errorBuilder: (context, error, stackTrace) =>
-                                const Icon(Icons.bolt_rounded, color: Colors.cyanAccent, size: 32),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              const Text(
-                                'CASTIDO',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 2.5,
-                                  fontSize: 18,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF00E5FF).withOpacity(0.2),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: const Text(
-                                  '2.0',
-                                  style: TextStyle(
-                                    color: Color(0xFF00E5FF),
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
                           const Text(
-                            'BY AS-INVENTIONS',
+                            'CASTIDO',
                             style: TextStyle(
-                              color: Colors.white38,
-                              letterSpacing: 1.8,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 3.5,
+                              fontSize: 26,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: _accentColor.withOpacity(0.18),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: _accentColor.withOpacity(0.4)),
+                            ),
+                            child: Text(
+                              '2.0',
+                              style: TextStyle(
+                                color: _accentColor,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'BY AS-INVENTIONS',
+                        style: TextStyle(
+                          color: _accentColor.withOpacity(0.65),
+                          letterSpacing: 2.5,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ],
                   ),
-
-                  // Real-time Clock
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
@@ -239,128 +275,130 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
               ),
             ),
 
-            // Center Ambient Logo Watermark (Behind Wheel)
+            // Center Ambient Logo Watermark
             Positioned(
-              left: centerOffset.dx - 45,
+              left: centerOffset.dx - 48,
               top: centerOffset.dy - 120,
               child: Opacity(
-                opacity: 0.18,
+                opacity: 0.22,
                 child: Image.asset(
                   'assets/images/logo.png',
-                  width: 90,
-                  height: 90,
+                  width: 96,
+                  height: 96,
                   fit: BoxFit.contain,
                   errorBuilder: (c, e, s) => const SizedBox(),
                 ),
               ),
             ),
 
-            // Center Orbit Wheel Apps
-            ...List.generate(_apps.length, (index) {
-              final angleStep = (2 * math.pi) / _apps.length;
-              final currentAngle = (index - _selectedIndex) * angleStep - (math.pi / 2);
+            // Center Orbit Wheel Apps (185 radius)
+            if (_apps.isNotEmpty)
+              ...List.generate(_apps.length, (index) {
+                final angleStep = (2 * math.pi) / _apps.length;
+                final currentAngle = (index - _selectedIndex) * angleStep - (math.pi / 2);
 
-              final x = centerOffset.dx + radius * math.cos(currentAngle);
-              final y = centerOffset.dy + radius * math.sin(currentAngle);
+                final x = centerOffset.dx + _orbitRadius * math.cos(currentAngle);
+                final y = centerOffset.dy + _orbitRadius * math.sin(currentAngle);
 
-              final isSelected = index == _selectedIndex;
+                final isSelected = index == _selectedIndex;
 
-              return AnimatedPositioned(
-                duration: const Duration(milliseconds: 320),
-                curve: Curves.easeOutBack,
-                left: x - (isSelected ? 46 : 32),
-                top: y - (isSelected ? 46 : 32),
-                child: GestureDetector(
-                  onTap: () {
-                    if (isSelected) {
-                      _launchApp(_apps[index]['name']);
-                    } else {
-                      setState(() {
-                        _selectedIndex = index;
-                      });
-                    }
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 300),
-                    width: isSelected ? 92 : 64,
-                    height: isSelected ? 92 : 64,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isSelected
-                          ? _apps[index]['color'].withOpacity(0.22)
-                          : const Color(0xFF0F141F),
-                      border: Border.all(
-                        color: isSelected ? _apps[index]['color'] : Colors.white24,
-                        width: isSelected ? 3.0 : 1.2,
+                return AnimatedPositioned(
+                  duration: const Duration(milliseconds: 320),
+                  curve: Curves.easeOutBack,
+                  left: x - (isSelected ? 44 : 30),
+                  top: y - (isSelected ? 44 : 30),
+                  child: GestureDetector(
+                    onTap: () {
+                      if (isSelected) {
+                        _launchApp(_apps[index]);
+                      } else {
+                        setState(() {
+                          _selectedIndex = index;
+                        });
+                      }
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 280),
+                      width: isSelected ? 88 : 60,
+                      height: isSelected ? 88 : 60,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isSelected
+                            ? _apps[index]['color'].withOpacity(0.24)
+                            : const Color(0xFF0F1420),
+                        border: Border.all(
+                          color: isSelected ? _apps[index]['color'] : Colors.white24,
+                          width: isSelected ? 2.8 : 1.2,
+                        ),
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: _apps[index]['color'].withOpacity(0.65),
+                                  blurRadius: 26,
+                                  spreadRadius: 3,
+                                )
+                              ]
+                            : [],
                       ),
-                      boxShadow: isSelected
-                          ? [
-                              BoxShadow(
-                                color: _apps[index]['color'].withOpacity(0.65),
-                                blurRadius: 28,
-                                spreadRadius: 4,
-                              )
-                            ]
-                          : [],
-                    ),
-                    child: Icon(
-                      _apps[index]['icon'],
-                      size: isSelected ? 44 : 28,
-                      color: isSelected ? _apps[index]['color'] : Colors.white70,
+                      child: Icon(
+                        _apps[index]['icon'],
+                        size: isSelected ? 42 : 26,
+                        color: isSelected ? _apps[index]['color'] : Colors.white70,
+                      ),
                     ),
                   ),
-                ),
-              );
-            }),
+                );
+              }),
 
             // Selected App Title & Action
-            Positioned(
-              left: 0,
-              right: 0,
-              top: centerOffset.dy - 35,
-              child: Column(
-                children: [
-                  Text(
-                    _apps[_selectedIndex]['name'],
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                      color: _apps[_selectedIndex]['color'],
-                      letterSpacing: 1.2,
+            if (_apps.isNotEmpty)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: centerOffset.dy - 35,
+                child: Column(
+                  children: [
+                    Text(
+                      _apps[_selectedIndex]['name'],
+                      style: TextStyle(
+                        fontSize: 27,
+                        fontWeight: FontWeight.w900,
+                        color: _apps[_selectedIndex]['color'],
+                        letterSpacing: 1.2,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(12),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Text(
+                        'Press ENTER or Click to Launch',
+                        style: TextStyle(color: Colors.white60, fontSize: 12),
+                      ),
                     ),
-                    child: const Text(
-                      'Press ENTER or Click to Launch',
-                      style: TextStyle(color: Colors.white60, fontSize: 12),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
 
-            // Bottom Navigation Remote Hint
+            // Bottom Navigation Remote Hint & Reload Prompt
             Positioned(
-              bottom: 25,
+              bottom: 22,
               left: 0,
               right: 0,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.arrow_back_rounded, size: 16, color: Color(0xFF00E5FF)),
+                  Icon(Icons.arrow_back_rounded, size: 15, color: _accentColor),
                   const SizedBox(width: 8),
                   const Text(
-                    'Use LEFT / RIGHT Arrows to Rotate Orbit',
-                    style: TextStyle(color: Colors.white54, fontSize: 13, letterSpacing: 1.0),
+                    'LEFT / RIGHT to Rotate Orbit  •  Press R to Reload Theme',
+                    style: TextStyle(color: Colors.white54, fontSize: 13, letterSpacing: 0.8),
                   ),
                   const SizedBox(width: 8),
-                  const Icon(Icons.arrow_forward_rounded, size: 16, color: Color(0xFF00E5FF)),
+                  Icon(Icons.arrow_forward_rounded, size: 15, color: _accentColor),
                 ],
               ),
             ),

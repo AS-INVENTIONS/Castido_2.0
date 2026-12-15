@@ -1,2 +1,4 @@
 *.iso
 token.txt
+castido_app/
+*.zip

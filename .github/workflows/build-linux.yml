@@ -31,8 +31,9 @@ jobs:
           flutter pub get
           flutter build linux --release
 
-      - name: Package Linux Binary
+      - name: Package Linux Binary & Theme
         run: |
+          cp castido_ui/theme.json castido_ui/build/linux/x64/release/bundle/
           tar -czvf castido_2.0_linux_x64.tar.gz -C castido_ui/build/linux/x64/release/bundle .
 
       - name: Upload Build Artifact

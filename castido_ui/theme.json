@@ -1,0 +1,44 @@
+{
+  "themeName": "Cyber Orbit Neon",
+  "backgroundColor": "#04060A",
+  "accentColor": "#00E5FF",
+  "orbitRadius": 185,
+  "apps": [
+    {
+      "name": "YouTube",
+      "icon": "play",
+      "color": "#FF334B",
+      "command": "chromium --kiosk https://youtube.com/tv"
+    },
+    {
+      "name": "JioTV (Live)",
+      "icon": "tv",
+      "color": "#0091FF",
+      "command": "waydroid app launch com.jio.jioplay.tv"
+    },
+    {
+      "name": "XINO 4.0 Brain",
+      "icon": "robot",
+      "color": "#00F5D4",
+      "command": "x-terminal-emulator -e python3 -m http.server 8080"
+    },
+    {
+      "name": "Terminal",
+      "icon": "terminal",
+      "color": "#38EF7D",
+      "command": "x-terminal-emulator"
+    },
+    {
+      "name": "Media Player",
+      "icon": "movie",
+      "color": "#B5179E",
+      "command": "mpv"
+    },
+    {
+      "name": "Settings",
+      "icon": "settings",
+      "color": "#FFB703",
+      "command": ""
+    }
+  ]
+}
