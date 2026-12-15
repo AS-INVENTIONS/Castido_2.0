@@ -1,83 +1,111 @@
 {
-  "themeName": "Smart Hub Cinema Deck",
-  "accentColor": "#18B7D8",
+  "themeName": "Anti-Gravity Interactive Flight Deck",
+  "accentColor": "#00F5D4",
+
   "background": {
     "type": "gradient",
-    "gradientColors": ["#1E232A", "#14181F", "#0C0E13"],
+    "gradientColors": [
+      "#030712",
+      "#0F172A",
+      "#1E1B4B",
+      "#0A0F1D"
+    ],
     "direction": "vertical"
   },
+
   "overlays": [
     {
       "type": "text",
-      "text": "TOM HANKS IS",
-      "position": { "x": "61%", "y": "34%" },
-      "fontSize": 24,
-      "bold": false,
-      "underline": false,
-      "color": "#E2E6EC"
-    },
-    {
-      "type": "text",
-      "text": "FINCH",
-      "position": { "x": "61%", "y": "39%" },
-      "fontSize": 52,
+      "text": "CLICKABLE D-PAD CONTROLLER",
+      "position": { "x": "13%", "y": "28%" },
+      "fontSize": 11,
       "bold": true,
-      "underline": false,
-      "color": "#FFFFFF"
-    },
-    {
-      "type": "text",
-      "text": "Recent",
-      "position": { "x": "31%", "y": "61%" },
-      "fontSize": 24,
-      "bold": false,
-      "underline": false,
-      "color": "#B0B8C4"
-    },
-    {
-      "type": "text",
-      "text": "On Now",
-      "position": { "x": "45%", "y": "61%" },
-      "fontSize": 24,
-      "bold": false,
-      "underline": false,
-      "color": "#B0B8C4"
+      "color": "#64748B",
+      "letterSpacing": 2.0
     },
     {
       "type": "icon_button",
-      "icon": "search",
-      "position": { "x": "26%", "y": "35%" },
-      "fontSize": 26,
-      "bold": false,
-      "underline": false,
-      "color": "#D1D5DB"
+      "icon": "arrow_upward",
+      "action": "up",
+      "position": { "x": "13%", "y": "35%" },
+      "size": 26,
+      "color": "#00F5D4",
+      "bg": "#0F172A",
+      "radius": 14
+    },
+    {
+      "type": "icon_button",
+      "icon": "arrow_back",
+      "action": "left",
+      "position": { "x": "8%", "y": "44%" },
+      "size": 26,
+      "color": "#00F5D4",
+      "bg": "#0F172A",
+      "radius": 14
+    },
+    {
+      "type": "icon_button",
+      "icon": "arrow_forward",
+      "action": "right",
+      "position": { "x": "18%", "y": "44%" },
+      "size": 26,
+      "color": "#00F5D4",
+      "bg": "#0F172A",
+      "radius": 14
+    },
+    {
+      "type": "icon_button",
+      "icon": "arrow_downward",
+      "action": "down",
+      "position": { "x": "13%", "y": "53%" },
+      "size": 26,
+      "color": "#00F5D4",
+      "bg": "#0F172A",
+      "radius": 14
+    },
+    {
+      "type": "text",
+      "text": "ORBITAL FLIGHT RADAR",
+      "position": { "x": "55%", "y": "18%" },
+      "fontSize": 13,
+      "bold": true,
+      "color": "#00F5D4",
+      "letterSpacing": 3.0
+    },
+    {
+      "type": "clock",
+      "position": { "x": "88%", "y": "5%" },
+      "fontSize": 30,
+      "color": "#FFFFFF"
     }
   ],
+
   "logo": {
-    "anchor": "top-right",
-    "opacity": 0.90,
+    "anchor": "top-left",
+    "opacity": 0.95,
     "tint": "auto"
   },
+
   "appsDeck": {
-    "mathCurve": "horizontal",
-    "origin": { "x": "52%", "y": "54%" },
-    "spacing": 92,
-    "focusedScale": 1.2,
-    "unfocusedScale": 0.9,
-    "unfocusedOpacity": 0.92,
-    "cardShape": "rounded",
-    "cardRadius": 12
+    "mathCurve": "custom",
+    "formulaX": "sin(dist * 0.9) * 260 + (dist * 45)",
+    "formulaY": "-cos(dist * 0.9) * 140 - (dist * 40)",
+    "origin": { "x": "55%", "y": "55%" },
+    "spacing": 120,
+    "focusedScale": 1.50,
+    "unfocusedScale": 0.72,
+    "unfocusedOpacity": 0.55,
+    "cardShape": "circle",
+    "cardRadius": 28
   },
+
   "apps": [
-    { "name": "Apps", "icon": "home", "color": "#3B3E44", "command": "" },
-    { "name": "Samsung TV Plus", "icon": "tv", "color": "#5E2CED", "command": "" },
-    { "name": "Live TV", "icon": "tv", "color": "#18B7D8", "command": "" },
-    { "name": "Netflix", "icon": "movie", "color": "#E50914", "command": "" },
-    { "name": "Prime Video", "icon": "play", "color": "#00A8E1", "command": "" },
-    { "name": "Disney+", "icon": "movie", "color": "#113CCF", "command": "" },
-    { "name": "Apple TV", "icon": "tv", "color": "#1C1C1E", "command": "" },
-    { "name": "YouTube", "icon": "play", "color": "#FF0000", "command": "" },
-    { "name": "Internet", "icon": "search", "color": "#6C5CE7", "command": "" },
-    { "name": "Music", "icon": "music", "color": "#E91E63", "command": "" }
+    { "name": "Flight Core", "icon": "robot", "color": "#00F5D4", "command": "echo Flight Core" },
+    { "name": "YouTube", "icon": "play", "color": "#EF4444", "command": "chromium --kiosk https://youtube.com/tv" },
+    { "name": "Satellite TV", "icon": "tv", "color": "#3B82F6", "command": "" },
+    { "name": "Terminal HUD", "icon": "terminal", "color": "#10B981", "command": "x-terminal-emulator" },
+    { "name": "Deep Space Media", "icon": "movie", "color": "#A855F7", "command": "mpv" },
+    { "name": "Radio Stream", "icon": "music", "color": "#EC4899", "command": "" },
+    { "name": "Settings", "icon": "settings", "color": "#F59E0B", "command": "" }
   ]
 }

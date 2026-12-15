@@ -309,6 +309,28 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     }
   }
 
+  
+  // Universal Overlay Action & Command Dispatcher
+  void _handleOverlayAction(Map<String, dynamic> overlay) {
+    final action = overlay['action']?.toString().toLowerCase();
+    final cmd = overlay['command'] ?? overlay['cmd'];
+
+    if (action == 'prev' || action == 'up' || action == 'left' || action == 'navigate_prev') {
+      _rotate(-1);
+    } else if (action == 'next' || action == 'down' || action == 'right' || action == 'navigate_next') {
+      _rotate(1);
+    } else if (action == 'select' || action == 'enter' || action == 'launch') {
+      if (_apps.isNotEmpty) _launchApp(_apps[_selectedIndex]);
+    } else if (action == 'reload') {
+      _loadExternalJsonTheme();
+    }
+
+    if (cmd != null && cmd.toString().isNotEmpty) {
+      Process.run('bash', ['-c', cmd.toString()]);
+      _notify("Action: $cmd");
+    }
+  }
+
   void _updateTime() {
     final now = DateTime.now();
     setState(() {
