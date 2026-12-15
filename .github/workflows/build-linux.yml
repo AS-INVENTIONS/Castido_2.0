@@ -29,7 +29,7 @@ jobs:
         run: |
           flutter config --enable-linux-desktop
           flutter pub get
-          flutter build linux --release
+          flutter build linux --release --no-tree-shake-icons
 
       - name: Package Linux Binary, Themes, Web Portal & Scripts
         run: |
