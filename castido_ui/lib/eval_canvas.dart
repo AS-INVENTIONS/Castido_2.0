@@ -129,7 +129,6 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
     }
 
     try {
-      // dart_eval 1.0.2 executeLib with named arguments map
       final result = _runtime!.executeLib(
         'package:castido_theme/main.dart',
         'buildUI',
@@ -154,8 +153,7 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
         },
       );
 
-      final widgetRes = result is $Value ? result.$value : result;
-      return widgetRes as Widget;
+      return result as Widget;
     } catch (e) {
       return Center(
         child: Text(
