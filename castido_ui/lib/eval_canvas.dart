@@ -91,7 +91,7 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
       final runtime = Runtime.ofProgram(program);
       runtime.addPlugin(flutterEvalPlugin);
 
-      runtime.registerBridgeFunc(
+      runtime.registerBridgeFunction(
         'package:castido/bridge.dart',
         'castidoTrigger',
         (runtime, target, args) {
@@ -171,7 +171,7 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
       final result = _runtime!.executeLib(
         'package:castido_theme/main.dart',
         'buildUI',
-        [$double(_t), $String(_searchQuery), $int(_selectedIndex)],
+        args: [$double(_t), $String(_searchQuery), $int(_selectedIndex)],
       );
       return (result as $Value).$value as Widget;
     } catch (e) {
