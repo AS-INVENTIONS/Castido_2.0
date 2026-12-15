@@ -1,5 +1,5 @@
 {
-  "themeName": "Universal Apple-Cinema",
+  "themeName": "Parametric Sine-Wave Deck",
   "backgroundColor": "#030508",
   "accentColor": "#00E5FF",
   "logoAnchor": "top-left",
@@ -20,9 +20,11 @@
   },
 
   "appsDeck": {
-    "mathCurve": "horizontal",
+    "mathCurve": "custom",
+    "formulaX": "dist * 140",
+    "formulaY": "sin(dist * 0.8) * 75",
     "origin": { "x": "50%", "y": "62%" },
-    "spacing": 135,
+    "spacing": 140,
     "focusedScale": 1.45,
     "unfocusedScale": 0.85,
     "unfocusedOpacity": 0.45,
@@ -69,4 +71,3 @@
     }
   ]
 }
-

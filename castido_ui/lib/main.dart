@@ -6,6 +6,91 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+
+// --- CASTIDO 2.0 ZERO-DEPENDENCY RECURSIVE MATH PARSER ---
+class CastidoMathEngine {
+  final String input;
+  final Map<String, double> vars;
+  int _pos = 0;
+
+  CastidoMathEngine(this.input, this.vars);
+
+  static double evaluate(String expression, Map<String, double> variables) {
+    if (expression.trim().isEmpty) return 0.0;
+    try {
+      final clean = expression.replaceAll(' ', '').toLowerCase();
+      final engine = CastidoMathEngine(clean, variables);
+      return engine._parseExpression();
+    } catch (_) {
+      return 0.0;
+    }
+  }
+
+  double _parseExpression() {
+    double v = _parseTerm();
+    while (_pos < input.length) {
+      final op = input[_pos];
+      if (op == '+') { _pos++; v += _parseTerm(); }
+      else if (op == '-') { _pos++; v -= _parseTerm(); }
+      else break;
+    }
+    return v;
+  }
+
+  double _parseTerm() {
+    double v = _parseFactor();
+    while (_pos < input.length) {
+      final op = input[_pos];
+      if (op == '*') { _pos++; v *= _parseFactor(); }
+      else if (op == '/') {
+        _pos++;
+        final d = _parseFactor();
+        v = (d != 0 ? v / d : 0.0);
+      } else break;
+    }
+    return v;
+  }
+
+  double _parseFactor() {
+    if (_pos >= input.length) return 0.0;
+    if (input[_pos] == '-') { _pos++; return -_parseFactor(); }
+    if (input[_pos] == '+') { _pos++; return _parseFactor(); }
+
+    if (input[_pos] == '(') {
+      _pos++;
+      final v = _parseExpression();
+      if (_pos < input.length && input[_pos] == ')') _pos++;
+      return v;
+    }
+
+    final start = _pos;
+    while (_pos < input.length && RegExp(r'[a-z_]').hasMatch(input[_pos])) {
+      _pos++;
+    }
+    if (_pos > start) {
+      final name = input.substring(start, _pos);
+      if (_pos < input.length && input[_pos] == '(') {
+        _pos++;
+        final arg = _parseExpression();
+        if (_pos < input.length && input[_pos] == ')') _pos++;
+        switch (name) {
+          case 'sin': return math.sin(arg);
+          case 'cos': return math.cos(arg);
+          case 'abs': return arg.abs();
+          case 'sqrt': return (arg >= 0 ? math.sqrt(arg) : 0.0);
+        }
+      }
+      return vars[name] ?? 0.0;
+    }
+
+    final numStart = _pos;
+    while (_pos < input.length && RegExp(r'[0-9.]').hasMatch(input[_pos])) {
+      _pos++;
+    }
+    return double.tryParse(input.substring(numStart, _pos)) ?? 0.0;
+  }
+}
+
 void main() {
   runApp(const CastidoOSApp());
 }
@@ -56,7 +141,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   double _focusedScale = 1.45;
   double _unfocusedScale = 0.85;
   double _unfocusedOpacity = 0.45;
-  String _cardShape = "rounded"; // circle, rounded, flat_icon
+  String _cardShape = "rounded";
+  String _formulaX = "";
+  String _formulaY = ""; // circle, rounded, flat_icon
   double _cardRadius = 20.0;
   List<Map<String, dynamic>> _apps = [];
 
@@ -136,6 +223,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
             _unfocusedOpacity = (deck['unfocusedOpacity'] as num?)?.toDouble() ?? _unfocusedOpacity;
             _cardShape = deck['cardShape'] ?? _cardShape;
             _cardRadius = (deck['cardRadius'] as num?)?.toDouble() ?? _cardRadius;
+            _formulaX = deck['formulaX'] ?? '';
+            _formulaY = deck['formulaY'] ?? '';
 
             if (deck['origin'] != null) {
               _originX = _parsePercent(deck['origin']['x'], 0.5);
@@ -274,6 +363,17 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     final int dist = index - _selectedIndex;
 
     switch (_mathCurve) {
+            case 'custom':
+        final mathVars = {
+          'dist': dist.toDouble(),
+          'spacing': _spacing,
+          'w': size.width,
+          'h': size.height,
+        };
+        final customX = CastidoMathEngine.evaluate(_formulaX, mathVars);
+        final customY = CastidoMathEngine.evaluate(_formulaY, mathVars);
+        return Offset(origin.dx + customX, origin.dy + customY);
+
       case 'horizontal':
         return Offset(origin.dx + (dist * _spacing), origin.dy);
 
