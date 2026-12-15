@@ -129,6 +129,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   // Primitive 1: Background
   Color _bgColor = const Color(0xFF030508);
   List<Color> _gradientColors = [];
+  String _bgImageUrl = "";
   String _gradientDirection = "horizontal";
 
   // Primitive 2: Overlays (Generic Text, Shapes, Buttons)
@@ -190,6 +191,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           if (data['background'] != null) {
             final bg = data['background'];
             _bgColor = _parseColor(bg['color'], fallback: _bgColor);
+            _bgImageUrl = bg['image'] ?? '';
             if (bg['gradientColors'] != null && (bg['gradientColors'] as List).isNotEmpty) {
               _gradientColors = (bg['gradientColors'] as List)
                   .map((c) => _parseColor(c, fallback: _bgColor))
@@ -283,6 +285,27 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       return Color(int.parse('0x$str'));
     } catch (_) {
       return fallback;
+    }
+  }
+
+  
+  // Auto-Save Wallpaper to Disk for 100% Offline Boot
+  Future<void> _autoCacheOfflineWallpaper(String url) async {
+    try {
+      final request = await HttpClient().getUrl(Uri.parse(url));
+      final response = await request.close();
+      if (response.statusCode == 200) {
+        final bytes = await response.fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
+        final file = File('cached_wallpaper.jpg');
+        await file.writeAsBytes(bytes);
+        if (mounted) {
+          setState(() {
+            _bgImageUrl = 'cached_wallpaper.jpg';
+          });
+        }
+      }
+    } catch (_) {
+      // Offline fallback: keep existing cached file if available
     }
   }
 
@@ -461,22 +484,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         break;
     }
 
-    // Anchor calculation
+    // Clean Bug-Free Positioned Overlay
     return Positioned(
-      left: anchor == 'left' ? posX : (anchor == 'center' ? null : null),
-      right: anchor == 'right' ? (size.width - posX) : null,
-      top: anchor == 'top' ? posY : (anchor == 'center' ? null : null),
-      bottom: anchor == 'bottom' ? (size.height - posY) : null,
-      child: anchor == 'center'
-          ? FractionalTranslation(
-              translation: const Offset(-0.5, -0.5),
-              child: Positioned(
-                left: posX,
-                top: posY,
-                child: childWidget,
-              ),
-            )
-          : childWidget,
+      left: posX,
+      top: posY,
+      child: FractionalTranslation(
+        translation: const Offset(-0.5, -0.5),
+        child: childWidget,
+      ),
     );
   }
 
@@ -505,18 +520,28 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     final selectedApp = _apps.isNotEmpty ? _apps[_selectedIndex] : null;
 
     // Background decoration
-    Decoration backgroundDecoration;
-    if (_gradientColors.isNotEmpty) {
-      backgroundDecoration = BoxDecoration(
-        gradient: LinearGradient(
-          begin: _gradientDirection == 'vertical' ? Alignment.topCenter : Alignment.centerLeft,
-          end: _gradientDirection == 'vertical' ? Alignment.bottomCenter : Alignment.centerRight,
-          colors: _gradientColors,
-        ),
-      );
-    } else {
-      backgroundDecoration = BoxDecoration(color: _bgColor);
+    DecorationImage? bgImageDeco;
+    if (_bgImageUrl.isNotEmpty) {
+      if (File('cached_wallpaper.jpg').existsSync()) {
+        bgImageDeco = DecorationImage(image: FileImage(File('cached_wallpaper.jpg')), fit: BoxFit.cover);
+      } else if (_bgImageUrl.startsWith('http')) {
+        bgImageDeco = DecorationImage(image: NetworkImage(_bgImageUrl), fit: BoxFit.cover);
+      } else {
+        bgImageDeco = DecorationImage(image: FileImage(File(_bgImageUrl)), fit: BoxFit.cover);
+      }
     }
+
+    BoxDecoration backgroundDecoration = BoxDecoration(
+      color: _bgColor,
+      image: bgImageDeco,
+      gradient: _gradientColors.length >= 2
+          ? LinearGradient(
+              begin: _gradientDirection == 'vertical' ? Alignment.topCenter : Alignment.centerLeft,
+              end: _gradientDirection == 'vertical' ? Alignment.bottomCenter : Alignment.centerRight,
+              colors: _gradientColors,
+            )
+          : null,
+    );
 
     return Scaffold(
       body: Container(

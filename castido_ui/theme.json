@@ -1,75 +1,83 @@
-
 {
-  "themeName": "Sunset Modern TV Canvas",
-  "accentColor": "#E27E36",
-
+  "themeName": "Smart Hub Cinema Deck",
+  "accentColor": "#18B7D8",
   "background": {
     "type": "gradient",
-    "gradientColors": [
-      "#1C2758",
-      "#31256B",
-      "#66226B",
-      "#A84358",
-      "#E27E36"
-    ],
-    "direction": "horizontal"
+    "gradientColors": ["#1E232A", "#14181F", "#0C0E13"],
+    "direction": "vertical"
   },
-
   "overlays": [
     {
       "type": "text",
-      "text": "SMART TV",
-      "position": { "x": "50%", "y": "36%", "anchor": "center" },
-      "fontSize": 48,
-      "bold": true,
-      "underline": true,
-      "color": "#FFFFFF",
-      "letterSpacing": 4.0
+      "text": "TOM HANKS IS",
+      "position": { "x": "61%", "y": "34%" },
+      "fontSize": 24,
+      "bold": false,
+      "underline": false,
+      "color": "#E2E6EC"
     },
     {
-      "type": "clock",
-      "position": { "x": "86%", "y": "4%", "anchor": "right" },
-      "fontSize": 32,
+      "type": "text",
+      "text": "FINCH",
+      "position": { "x": "61%", "y": "39%" },
+      "fontSize": 52,
+      "bold": true,
+      "underline": false,
       "color": "#FFFFFF"
     },
     {
+      "type": "text",
+      "text": "Recent",
+      "position": { "x": "31%", "y": "61%" },
+      "fontSize": 24,
+      "bold": false,
+      "underline": false,
+      "color": "#B0B8C4"
+    },
+    {
+      "type": "text",
+      "text": "On Now",
+      "position": { "x": "45%", "y": "61%" },
+      "fontSize": 24,
+      "bold": false,
+      "underline": false,
+      "color": "#B0B8C4"
+    },
+    {
       "type": "icon_button",
-      "icon": "arrow_forward",
-      "position": { "x": "92%", "y": "72%", "anchor": "center" },
-      "size": 26,
-      "color": "#FFFFFF",
-      "bg": "#1E293B",
-      "radius": 10
+      "icon": "search",
+      "position": { "x": "26%", "y": "35%" },
+      "fontSize": 26,
+      "bold": false,
+      "underline": false,
+      "color": "#D1D5DB"
     }
   ],
-
   "logo": {
-    "anchor": "top-left",
+    "anchor": "top-right",
     "opacity": 0.90,
     "tint": "auto"
   },
-
   "appsDeck": {
     "mathCurve": "horizontal",
-    "origin": { "x": "46%", "y": "72%" },
+    "origin": { "x": "52%", "y": "54%" },
     "spacing": 92,
-    "focusedScale": 1.25,
-    "unfocusedScale": 0.92,
-    "unfocusedOpacity": 0.95,
+    "focusedScale": 1.2,
+    "unfocusedScale": 0.9,
+    "unfocusedOpacity": 0.92,
     "cardShape": "rounded",
-    "cardRadius": 14
+    "cardRadius": 12
   },
-
   "apps": [
-    { "name": "Home", "icon": "home", "color": "#0284C7", "command": "" },
-    { "name": "Search", "icon": "search", "color": "#EAB308", "command": "" },
-    { "name": "YouTube", "icon": "play", "color": "#EF4444", "command": "chromium --kiosk https://youtube.com/tv" },
-    { "name": "Live TV", "icon": "tv", "color": "#EA580C", "command": "waydroid app launch com.jio.jioplay.tv" },
-    { "name": "Volume", "icon": "volume", "color": "#475569", "command": "" },
-    { "name": "Files", "icon": "terminal", "color": "#0D9488", "command": "" },
-    { "name": "Gallery", "icon": "movie", "color": "#16A34A", "command": "" },
-    { "name": "Music", "icon": "music", "color": "#7C3AED", "command": "" },
-    { "name": "Settings", "icon": "settings", "color": "#0EA5E9", "command": "" }
+    { "name": "Apps", "icon": "home", "color": "#3B3E44", "command": "" },
+    { "name": "Samsung TV Plus", "icon": "tv", "color": "#5E2CED", "command": "" },
+    { "name": "Live TV", "icon": "tv", "color": "#18B7D8", "command": "" },
+    { "name": "Netflix", "icon": "movie", "color": "#E50914", "command": "" },
+    { "name": "Prime Video", "icon": "play", "color": "#00A8E1", "command": "" },
+    { "name": "Disney+", "icon": "movie", "color": "#113CCF", "command": "" },
+    { "name": "Apple TV", "icon": "tv", "color": "#1C1C1E", "command": "" },
+    { "name": "YouTube", "icon": "play", "color": "#FF0000", "command": "" },
+    { "name": "Internet", "icon": "search", "color": "#6C5CE7", "command": "" },
+    { "name": "Music", "icon": "music", "color": "#E91E63", "command": "" }
   ]
 }
-
