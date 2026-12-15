@@ -13,10 +13,10 @@ class CastidoOSApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Castido 2.0',
+      title: 'Castido 2.0 - AS-INVENTIONS',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF07090E),
+        scaffoldBackgroundColor: const Color(0xFF05070B),
       ),
       home: const CastidoHomeScreen(),
     );
@@ -36,14 +36,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
   String _timeString = '';
   String _dateString = '';
 
-  // App list (Castido Data Bus Mock)
+  // Castido Data Bus Mock Apps
   final List<Map<String, dynamic>> _apps = [
-    {'name': 'YouTube', 'icon': Icons.play_arrow_rounded, 'color': Colors.redAccent},
-    {'name': 'JioTV (Live)', 'icon': Icons.tv_rounded, 'color': Colors.blueAccent},
-    {'name': 'XINO Control', 'icon': Icons.smart_toy_rounded, 'color': Colors.tealAccent},
-    {'name': 'Terminal', 'icon': Icons.terminal_rounded, 'color': Colors.greenAccent},
-    {'name': 'Media Player', 'icon': Icons.movie_filter_rounded, 'color': Colors.purpleAccent},
-    {'name': 'Settings', 'icon': Icons.settings_rounded, 'color': Colors.amberAccent},
+    {'name': 'YouTube', 'icon': Icons.play_arrow_rounded, 'color': const Color(0xFFFF334B)},
+    {'name': 'JioTV (Live)', 'icon': Icons.tv_rounded, 'color': const Color(0xFF0091FF)},
+    {'name': 'XINO Control', 'icon': Icons.smart_toy_rounded, 'color': const Color(0xFF00F5D4)},
+    {'name': 'Terminal', 'icon': Icons.terminal_rounded, 'color': const Color(0xFF38EF7D)},
+    {'name': 'Media Player', 'icon': Icons.movie_filter_rounded, 'color': const Color(0xFFB5179E)},
+    {'name': 'Settings', 'icon': Icons.settings_rounded, 'color': const Color(0xFFFFB703)},
   ];
 
   int _selectedIndex = 0;
@@ -82,10 +82,16 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
   void _launchApp(String name) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: const Color(0xFF1E293B),
-        content: Text(
-          "Launching $name via Castido Bus...",
-          style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold),
+        backgroundColor: const Color(0xFF0F172A),
+        content: Row(
+          children: [
+            const Icon(Icons.bolt_rounded, color: Colors.cyanAccent),
+            const SizedBox(width: 10),
+            Text(
+              "Launching $name via AS-INVENTIONS Bus...",
+              style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold),
+            ),
+          ],
         ),
         duration: const Duration(milliseconds: 1500),
       ),
@@ -95,7 +101,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    final centerOffset = Offset(size.width / 2, size.height * 0.62);
+    final centerOffset = Offset(size.width / 2, size.height * 0.63);
     const double radius = 220.0;
 
     return Scaffold(
@@ -116,66 +122,108 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
         },
         child: Stack(
           children: [
-            // Background subtle gradient glow
+            // Ambient Cyan Glow in Background
             Positioned(
-              top: -100,
+              top: -80,
               left: size.width / 2 - 250,
               child: Container(
                 width: 500,
                 height: 350,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.cyanAccent.withOpacity(0.08),
+                  color: const Color(0xFF00F5D4).withOpacity(0.06),
                 ),
               ),
             ),
 
-            // Top Status Bar: Branding & Clock
+            // Top Status Bar: Official AS-INVENTIONS Logo & Clock
             Positioned(
-              top: 35,
-              left: 50,
-              right: 50,
+              top: 30,
+              left: 45,
+              right: 45,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  // Official Logo + Brand Title
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        width: 50,
+                        height: 50,
                         decoration: BoxDecoration(
-                          color: Colors.cyanAccent.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: Colors.cyanAccent.withOpacity(0.4)),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(Icons.hub_rounded, color: Colors.cyanAccent, size: 16),
-                            SizedBox(width: 8),
-                            Text(
-                              'CASTIDO 2.0',
-                              style: TextStyle(
-                                color: Colors.cyanAccent,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 2.0,
-                              ),
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF00E5FF).withOpacity(0.5),
+                              blurRadius: 20,
+                              spreadRadius: 2,
                             ),
                           ],
                         ),
+                        child: ClipOval(
+                          child: Image.asset(
+                            'assets/images/logo.png',
+                            fit: BoxFit.contain,
+                            errorBuilder: (context, error, stackTrace) =>
+                                const Icon(Icons.bolt_rounded, color: Colors.cyanAccent, size: 32),
+                          ),
+                        ),
                       ),
-                      const SizedBox(width: 15),
-                      const Text(
-                        'OS SHELL',
-                        style: TextStyle(color: Colors.white38, letterSpacing: 1.5, fontSize: 12),
+                      const SizedBox(width: 14),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Text(
+                                'CASTIDO',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 2.5,
+                                  fontSize: 18,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF00E5FF).withOpacity(0.2),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  '2.0',
+                                  style: TextStyle(
+                                    color: Color(0xFF00E5FF),
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Text(
+                            'BY AS-INVENTIONS',
+                            style: TextStyle(
+                              color: Colors.white38,
+                              letterSpacing: 1.8,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
+
+                  // Real-time Clock
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
                         _timeString,
                         style: const TextStyle(
-                          fontSize: 32,
+                          fontSize: 34,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                           letterSpacing: 1.5,
@@ -191,9 +239,24 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
               ),
             ),
 
+            // Center Ambient Logo Watermark (Behind Wheel)
+            Positioned(
+              left: centerOffset.dx - 45,
+              top: centerOffset.dy - 120,
+              child: Opacity(
+                opacity: 0.18,
+                child: Image.asset(
+                  'assets/images/logo.png',
+                  width: 90,
+                  height: 90,
+                  fit: BoxFit.contain,
+                  errorBuilder: (c, e, s) => const SizedBox(),
+                ),
+              ),
+            ),
+
             // Center Orbit Wheel Apps
             ...List.generate(_apps.length, (index) {
-              // Calculate circular angle based on selected index
               final angleStep = (2 * math.pi) / _apps.length;
               final currentAngle = (index - _selectedIndex) * angleStep - (math.pi / 2);
 
@@ -205,8 +268,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
               return AnimatedPositioned(
                 duration: const Duration(milliseconds: 320),
                 curve: Curves.easeOutBack,
-                left: x - (isSelected ? 45 : 32),
-                top: y - (isSelected ? 45 : 32),
+                left: x - (isSelected ? 46 : 32),
+                top: y - (isSelected ? 46 : 32),
                 child: GestureDetector(
                   onTap: () {
                     if (isSelected) {
@@ -219,13 +282,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
                   },
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 300),
-                    width: isSelected ? 90 : 64,
-                    height: isSelected ? 90 : 64,
+                    width: isSelected ? 92 : 64,
+                    height: isSelected ? 92 : 64,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: isSelected
-                          ? _apps[index]['color'].withOpacity(0.25)
-                          : const Color(0xFF131722),
+                          ? _apps[index]['color'].withOpacity(0.22)
+                          : const Color(0xFF0F141F),
                       border: Border.all(
                         color: isSelected ? _apps[index]['color'] : Colors.white24,
                         width: isSelected ? 3.0 : 1.2,
@@ -233,16 +296,16 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
                       boxShadow: isSelected
                           ? [
                               BoxShadow(
-                                color: _apps[index]['color'].withOpacity(0.6),
-                                blurRadius: 25,
-                                spreadRadius: 3,
+                                color: _apps[index]['color'].withOpacity(0.65),
+                                blurRadius: 28,
+                                spreadRadius: 4,
                               )
                             ]
                           : [],
                     ),
                     child: Icon(
                       _apps[index]['icon'],
-                      size: isSelected ? 42 : 28,
+                      size: isSelected ? 44 : 28,
                       color: isSelected ? _apps[index]['color'] : Colors.white70,
                     ),
                   ),
@@ -250,7 +313,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
               );
             }),
 
-            // Center Selection Label (App Name & Action)
+            // Selected App Title & Action
             Positioned(
               left: 0,
               right: 0,
@@ -260,7 +323,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
                   Text(
                     _apps[_selectedIndex]['name'],
                     style: TextStyle(
-                      fontSize: 26,
+                      fontSize: 28,
                       fontWeight: FontWeight.w900,
                       color: _apps[_selectedIndex]['color'],
                       letterSpacing: 1.2,
@@ -282,7 +345,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
               ),
             ),
 
-            // Bottom Navigation Hint (TV Remote Friendly)
+            // Bottom Navigation Remote Hint
             Positioned(
               bottom: 25,
               left: 0,
@@ -290,14 +353,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen>
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.arrow_back_rounded, size: 16, color: Colors.cyanAccent.withOpacity(0.7)),
-                  const SizedBox(width: 6),
+                  const Icon(Icons.arrow_back_rounded, size: 16, color: Color(0xFF00E5FF)),
+                  const SizedBox(width: 8),
                   const Text(
                     'Use LEFT / RIGHT Arrows to Rotate Orbit',
                     style: TextStyle(color: Colors.white54, fontSize: 13, letterSpacing: 1.0),
                   ),
-                  const SizedBox(width: 6),
-                  Icon(Icons.arrow_forward_rounded, size: 16, color: Colors.cyanAccent.withOpacity(0.7)),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.arrow_forward_rounded, size: 16, color: Color(0xFF00E5FF)),
                 ],
               ),
             ),
