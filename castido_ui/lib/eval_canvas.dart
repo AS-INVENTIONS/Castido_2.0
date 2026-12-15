@@ -67,21 +67,6 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
       final compiler = Compiler();
       compiler.addPlugin(flutterEvalPlugin);
 
-      // Register Safe Host Bridge Function
-      compiler.defineBridgeTopLevelFunction(
-        BridgeFunctionDeclaration(
-          'package:castido/bridge.dart',
-          'castidoTrigger',
-          BridgeFunctionDef(
-            returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.voidType)),
-            params: [
-              BridgeParameter('action', BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.string)), false),
-              BridgeParameter('payload', BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.string)), false),
-            ],
-          ),
-        ),
-      );
-
       final program = compiler.compile({
         'castido_theme': {
           'main.dart': widget.scriptCode,
@@ -91,31 +76,11 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
       final runtime = Runtime.ofProgram(program);
       runtime.addPlugin(flutterEvalPlugin);
 
-      runtime.registerBridgeFunction(
-        'package:castido/bridge.dart',
-        'castidoTrigger',
-        (runtime, target, args) {
-          final action = args[0]?.$value?.toString() ?? '';
-          final payload = args[1]?.$value?.toString() ?? '';
-
-          if (action == 'search') {
-            if (mounted) setState(() => _searchQuery = payload);
-          } else if (action == 'select_idx') {
-            final idx = int.tryParse(payload) ?? 0;
-            if (mounted) setState(() => _selectedIndex = idx);
-          } else {
-            widget.onBridgeTrigger(action, payload);
-          }
-          return null;
-        },
-      );
-
       setState(() {
         _runtime = runtime;
         _t = 0.0;
       });
 
-      // Smooth ~30fps Ticker only if script uses time 't'
       if (widget.scriptCode.contains('t')) {
         _frameTimer = Timer.periodic(const Duration(milliseconds: 33), (_) {
           if (mounted) {
@@ -168,10 +133,34 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
     }
 
     try {
+      // Pass arguments & safe $Closure bridge via runtime.args (dart_eval 1.0.2 API)
+      _runtime!.args = [
+        $double(_t),
+        $String(_searchQuery),
+        $int(_selectedIndex),
+        $Closure((runtime, target, args) {
+          final action = args[0]?.$value?.toString() ?? '';
+          final payload = args[1]?.$value?.toString() ?? '';
+
+          if (action == 'search') {
+            Future.microtask(() {
+              if (mounted) setState(() => _searchQuery = payload);
+            });
+          } else if (action == 'select_idx') {
+            final idx = int.tryParse(payload) ?? 0;
+            Future.microtask(() {
+              if (mounted) setState(() => _selectedIndex = idx);
+            });
+          } else {
+            widget.onBridgeTrigger(action, payload);
+          }
+          return null;
+        }),
+      ];
+
       final result = _runtime!.executeLib(
         'package:castido_theme/main.dart',
         'buildUI',
-        args: [$double(_t), $String(_searchQuery), $int(_selectedIndex)],
       );
       return (result as $Value).$value as Widget;
     } catch (e) {
