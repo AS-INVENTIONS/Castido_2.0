@@ -888,7 +888,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final selectedApp = _apps.isNotEmpty ? _apps[_selectedIndex] : null;
-    $bg_line
+    final String activeBgImg = _manualWallpaperPath.isNotEmpty ? _manualWallpaperPath : _bgImageUrl;
     _ensureSampledCornerColor(activeBgImg);
 
     final BoxDecoration backgroundDecoration = BoxDecoration(
