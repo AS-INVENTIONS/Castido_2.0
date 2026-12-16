@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -70,6 +71,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   String _bgImageUrl = "";
   String _manualWallpaperPath = "";
   Color? _sampledLogoBgColor;
+  final GlobalKey _bgSampleKey = GlobalKey();
   String _lastSampledKey = "";
   Future<void> _volumeChain = Future.value();
   bool _showVolumeOsd = false;
@@ -486,57 +488,58 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     );
   }
 
-  void _ensureSampledCornerColor(String activeBgImg) {
-    if (activeBgImg.isEmpty) {
-      if (_sampledLogoBgColor != null || _lastSampledKey.isNotEmpty) {
-        _lastSampledKey = '';
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() => _sampledLogoBgColor = null);
-        });
+  void _scheduleRenderedBgSample(String activeBgImg) {
+    final gradKey = _gradientColors.map((c) => c.value).join(',');
+    final sig =
+        '$_themeName|${_bgColor.value}|$gradKey|$_gradientDirection|$activeBgImg|$_logoAnchor|$_wallpaperFit|${_wallpaperAlignX.toStringAsFixed(2)}|${_wallpaperAlignY.toStringAsFixed(2)}|${_wallpaperZoom.toStringAsFixed(2)}|${_overlays.length}';
+    if (sig == _lastSampledKey) return;
+    _lastSampledKey = sig;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _captureLogoRegionColor(sig);
+      if (activeBgImg.startsWith('http')) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        await _captureLogoRegionColor(sig);
       }
-      return;
-    }
-
-    final key =
-        '$activeBgImg|$_logoAnchor|${_wallpaperAlignX.toStringAsFixed(2)}|${_wallpaperAlignY.toStringAsFixed(2)}|${_wallpaperZoom.toStringAsFixed(2)}';
-    if (key == _lastSampledKey) return;
-    _lastSampledKey = key;
-
-    _sampleCornerColorAsync(activeBgImg, key);
+    });
   }
 
-  Future<void> _sampleCornerColorAsync(String activeBgImg, String expectedKey) async {
+  Future<void> _captureLogoRegionColor(String expectedSig) async {
     try {
-      if (activeBgImg.startsWith('http')) return;
-      final f = File(activeBgImg);
-      if (!await f.exists()) return;
-      final bytes = await f.readAsBytes();
-      final codec = await ui.instantiateImageCodec(bytes, targetWidth: 64, targetHeight: 36);
-      final frame = await codec.getNextFrame();
-      final byteData = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      frame.image.dispose();
-      codec.dispose();
-      if (byteData == null) return;
+      if (!mounted || _lastSampledKey != expectedSig) return;
+      final ctx = _bgSampleKey.currentContext;
+      if (ctx == null) return;
+      final boundary = ctx.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null) return;
+      if (boundary.debugNeedsPaint) {
+        await Future.delayed(const Duration(milliseconds: 80));
+        if (!mounted || _lastSampledKey != expectedSig) return;
+      }
 
-      const int w = 64;
-      const int h = 36;
-      int x0 = 0, x1 = 16, y0 = 0, y1 = 10;
+      final ui.Image img = await boundary.toImage(pixelRatio: 0.05);
+      final byteData = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final int w = img.width;
+      final int h = img.height;
+      img.dispose();
+      if (byteData == null || w == 0 || h == 0) return;
+
+      int x0, x1, y0, y1;
       switch (_logoAnchor) {
         case 'top-right':
-          x0 = 48; x1 = 64; y0 = 0; y1 = 10;
+          x0 = (w * 0.72).toInt(); x1 = w; y0 = 0; y1 = math.max(1, (h * 0.24).toInt());
           break;
         case 'bottom-left':
-          x0 = 0; x1 = 16; y0 = 26; y1 = 36;
+          x0 = 0; x1 = math.max(1, (w * 0.28).toInt()); y0 = (h * 0.76).toInt(); y1 = h;
           break;
         case 'bottom-right':
-          x0 = 48; x1 = 64; y0 = 26; y1 = 36;
+          x0 = (w * 0.72).toInt(); x1 = w; y0 = (h * 0.76).toInt(); y1 = h;
           break;
         case 'center':
-          x0 = 22; x1 = 42; y0 = 0; y1 = 10;
+          x0 = (w * 0.35).toInt(); x1 = math.max(1, (w * 0.65).toInt()); y0 = 0; y1 = math.max(1, (h * 0.24).toInt());
           break;
         case 'top-left':
         default:
-          x0 = 0; x1 = 16; y0 = 0; y1 = 10;
+          x0 = 0; x1 = math.max(1, (w * 0.28).toInt()); y0 = 0; y1 = math.max(1, (h * 0.24).toInt());
           break;
       }
 
@@ -552,10 +555,18 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       }
       if (count == 0) return;
       final sampled = Color.fromARGB(255, rSum ~/ count, gSum ~/ count, bSum ~/ count);
-      if (mounted && _lastSampledKey == expectedKey) {
+      if (mounted && _lastSampledKey == expectedSig) {
         setState(() => _sampledLogoBgColor = sampled);
       }
     } catch (_) {}
+  }
+
+  double _contrastRatio(Color a, Color b) {
+    final la = a.computeLuminance();
+    final lb = b.computeLuminance();
+    final hi = math.max(la, lb);
+    final lo = math.min(la, lb);
+    return (hi + 0.05) / (lo + 0.05);
   }
 
   void _handleVolumeAction(String action) {
@@ -889,7 +900,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     final size = MediaQuery.of(context).size;
     final selectedApp = _apps.isNotEmpty ? _apps[_selectedIndex] : null;
     final String activeBgImg = _manualWallpaperPath.isNotEmpty ? _manualWallpaperPath : _bgImageUrl;
-    _ensureSampledCornerColor(activeBgImg);
+    _scheduleRenderedBgSample(activeBgImg);
 
     final BoxDecoration backgroundDecoration = BoxDecoration(
       color: _bgColor,
@@ -903,14 +914,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     );
 
     return Scaffold(
-      body: Container(
-        width: size.width,
-        height: size.height,
-        decoration: backgroundDecoration,
-        child: KeyboardListener(
-          focusNode: _focusNode,
-          autofocus: true,
-          onKeyEvent: (KeyEvent event) {
+      body: KeyboardListener(
+        focusNode: _focusNode,
+        autofocus: true,
+        onKeyEvent: (KeyEvent event) {
             if (event is! KeyDownEvent && event is! KeyRepeatEvent) return;
 
             if (_showDebugConsole) {
@@ -987,10 +994,19 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
               }
             }
           },
-          child: Stack(
-            children: [
-              // Background Wallpaper Layer (Supports Adjust / Crop / Zoom)
-              if (activeBgImg.isNotEmpty) _buildWallpaperLayer(activeBgImg),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: RepaintBoundary(
+                key: _bgSampleKey,
+                child: Container(
+                  width: size.width,
+                  height: size.height,
+                  decoration: backgroundDecoration,
+                  child: Stack(
+                    children: [
+                      // Background Wallpaper Layer (Supports Adjust / Crop / Zoom)
+                      if (activeBgImg.isNotEmpty) _buildWallpaperLayer(activeBgImg),
 
               // MODE A: Full flutter_eval Script Sandbox Canvas
               if (_engineMode == 'eval')
@@ -1091,8 +1107,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   ),
               ],
 
-              // Protected AS-INVENTIONS Vault HUD (Smart Corner Pixel Contrast)
-              _buildProtectedLogoHud(size, activeBgImg),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+              // Protected AS-INVENTIONS Vault HUD (Unified Rendered Pixel + WCAG Contrast)
+              _buildProtectedLogoHud(size),
               if (_showVolumeOsd) _buildVolumeOsd(),
 
               // Default-Hidden Live Log Box Overlay
@@ -1172,11 +1194,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
             ],
           ),
         ),
-      ),
     );
   }
 
-  Widget _buildProtectedLogoHud(Size size, String activeBgImg) {
+  Widget _buildProtectedLogoHud(Size size) {
     double? left, right, top, bottom;
 
     switch (_logoAnchor) {
@@ -1196,23 +1217,20 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       errorBuilder: (c, e, s) => const Icon(Icons.bolt_rounded, color: Colors.cyanAccent),
     );
 
-    // Sample actual wallpaper corner color if image is active, otherwise use gradient/bg color
-    final Color refBg = (activeBgImg.isNotEmpty && _sampledLogoBgColor != null)
-        ? _sampledLogoBgColor!
-        : (_gradientColors.isNotEmpty ? _gradientColors.first : _bgColor);
-    final bool bgIsBright = refBg.computeLuminance() > 0.52;
-    final double colorDiff =
-        ((_accentColor.red - refBg.red).abs() +
-         (_accentColor.green - refBg.green).abs() +
-         (_accentColor.blue - refBg.blue).abs()) / 765.0;
+    final Color refBg = _sampledLogoBgColor ??
+        (_gradientColors.isNotEmpty ? _gradientColors.first : _bgColor);
 
-    final Color safeAccent = colorDiff < 0.24
-        ? (bgIsBright ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0))
-        : _accentColor;
-    final Color safeTitleColor = bgIsBright ? const Color(0xFF0F172A) : Colors.white;
+    const Color darkInk = Color(0xFF0F172A);
+    const Color lightInk = Colors.white;
+    final bool useDarkInk = _contrastRatio(darkInk, refBg) > _contrastRatio(lightInk, refBg);
+    final Color safeTitleColor = useDarkInk ? darkInk : lightInk;
+
+    final bool accentReadable = _contrastRatio(_accentColor, refBg) >= 3.0;
+    final Color safeAccent = accentReadable ? _accentColor : safeTitleColor;
+
     final List<Shadow> softShadow = [
       Shadow(
-        color: bgIsBright ? Colors.white.withOpacity(0.45) : Colors.black.withOpacity(0.35),
+        color: useDarkInk ? Colors.white.withOpacity(0.45) : Colors.black.withOpacity(0.35),
         blurRadius: 6,
         offset: const Offset(0, 1),
       ),
@@ -1221,7 +1239,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     if (_logoTint == 'auto') {
       logoImage = ColorFiltered(
         colorFilter: ColorFilter.mode(
-          colorDiff < 0.24 ? safeTitleColor : _accentColor,
+          accentReadable ? _accentColor : safeTitleColor,
           BlendMode.srcIn,
         ),
         child: logoImage,
