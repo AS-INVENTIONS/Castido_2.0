@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 enum CastidoLogLevel { info, success, warn, error }
 
@@ -24,8 +25,8 @@ class CastidoLogger {
         "${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}";
     final current = List<CastidoLogEntry>.from(logs.value);
     current.add(CastidoLogEntry(time: t, level: level, message: msg));
-    if (current.length > 150) {
-      current.removeRange(0, current.length - 150);
+    if (current.length > 200) {
+      current.removeRange(0, current.length - 200);
     }
     logs.value = current;
   }
@@ -35,6 +36,23 @@ class CastidoLogger {
   static void warn(String msg) => _add(CastidoLogLevel.warn, msg);
   static void error(String msg) => _add(CastidoLogLevel.error, msg);
   static void clear() => logs.value = [];
+
+  static String exportText() {
+    return logs.value.map((e) => '[${e.time}] ${e.message}').join('\n');
+  }
+
+  static Color levelColor(CastidoLogLevel lvl, Color accent) {
+    switch (lvl) {
+      case CastidoLogLevel.success:
+        return const Color(0xFF38EF7D);
+      case CastidoLogLevel.warn:
+        return const Color(0xFFFFB703);
+      case CastidoLogLevel.error:
+        return Colors.redAccent;
+      case CastidoLogLevel.info:
+        return accent;
+    }
+  }
 }
 
 class CastidoLiveLogOverlay extends StatefulWidget {
@@ -54,6 +72,7 @@ class CastidoLiveLogOverlay extends StatefulWidget {
 class _CastidoLiveLogOverlayState extends State<CastidoLiveLogOverlay> {
   double _right = 22.0;
   double _bottom = 22.0;
+  bool _copied = false;
   final ScrollController _scrollCtrl = ScrollController();
 
   @override
@@ -62,91 +81,108 @@ class _CastidoLiveLogOverlayState extends State<CastidoLiveLogOverlay> {
     super.dispose();
   }
 
-  Color _levelColor(CastidoLogLevel lvl) {
-    switch (lvl) {
-      case CastidoLogLevel.success:
-        return const Color(0xFF38EF7D);
-      case CastidoLogLevel.warn:
-        return const Color(0xFFFFB703);
-      case CastidoLogLevel.error:
-        return Colors.redAccent;
-      case CastidoLogLevel.info:
-        return widget.accentColor;
+  Future<void> _copyLogs() async {
+    final txt = CastidoLogger.exportText();
+    if (txt.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: txt));
+    if (mounted) {
+      setState(() => _copied = true);
+      Future.delayed(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _copied = false);
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final screen = MediaQuery.of(context).size;
     return Positioned(
       right: _right,
       bottom: _bottom,
       child: Material(
         color: Colors.transparent,
         child: Container(
-          width: 460,
-          height: 230,
+          width: 470,
+          height: 235,
           decoration: BoxDecoration(
-            color: const Color(0xDD060B16),
+            color: const Color(0xE6060B16),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: widget.accentColor.withOpacity(0.55),
-              width: 1.4,
+              color: widget.accentColor.withOpacity(0.65),
+              width: 1.5,
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.55),
+                color: Colors.black.withOpacity(0.65),
                 blurRadius: 24,
               ),
             ],
           ),
           child: Column(
             children: [
-              GestureDetector(
-                onPanUpdate: (d) {
-                  setState(() {
-                    _right = (_right - d.delta.dx).clamp(8.0, 900.0);
-                    _bottom = (_bottom - d.delta.dy).clamp(8.0, 600.0);
-                  });
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0F172A),
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
-                    border: Border(
-                      bottom: BorderSide(color: Colors.white.withOpacity(0.08)),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.terminal_rounded, size: 15, color: widget.accentColor),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'CASTIDO LIVE LOGS (Drag to move)',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.0,
-                        ),
+              MouseRegion(
+                cursor: SystemMouseCursors.move,
+                child: GestureDetector(
+                  onPanUpdate: (d) {
+                    setState(() {
+                      _right = (_right - d.delta.dx).clamp(8.0, (screen.width - 480).clamp(8.0, 2000.0));
+                      _bottom = (_bottom - d.delta.dy).clamp(8.0, (screen.height - 245).clamp(8.0, 2000.0));
+                    });
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F172A),
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
+                      border: Border(
+                        bottom: BorderSide(color: Colors.white.withOpacity(0.08)),
                       ),
-                      const Spacer(),
-                      InkWell(
-                        onTap: CastidoLogger.clear,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          child: Text(
-                            'Clear',
-                            style: TextStyle(color: Colors.white60, fontSize: 11),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.drag_indicator_rounded, size: 15, color: widget.accentColor),
+                        const SizedBox(width: 6),
+                        const Text(
+                          'LIVE LOGS (Drag anywhere)',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.9,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      InkWell(
-                        onTap: widget.onClose,
-                        child: const Icon(Icons.close_rounded, size: 16, color: Colors.white70),
-                      ),
-                    ],
+                        const Spacer(),
+                        InkWell(
+                          onTap: _copyLogs,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            child: Text(
+                              _copied ? '✓ Copied' : 'Copy',
+                              style: TextStyle(
+                                color: _copied ? const Color(0xFF38EF7D) : widget.accentColor,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: CastidoLogger.clear,
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            child: Text(
+                              'Clear',
+                              style: TextStyle(color: Colors.white60, fontSize: 11),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: widget.onClose,
+                          child: const Icon(Icons.close_rounded, size: 16, color: Colors.white70),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -189,7 +225,9 @@ class _CastidoLiveLogOverlayState extends State<CastidoLiveLogOverlay> {
                                 ),
                                 TextSpan(
                                   text: e.message,
-                                  style: TextStyle(color: _levelColor(e.level)),
+                                  style: TextStyle(
+                                    color: CastidoLogger.levelColor(e.level, widget.accentColor),
+                                  ),
                                 ),
                               ],
                             ),

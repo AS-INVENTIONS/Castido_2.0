@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'app_paths.dart';
+import 'castido_logger.dart';
 
 class CastidoDebugConsole extends StatefulWidget {
   final String serverIp;
@@ -53,6 +55,9 @@ class CastidoDebugConsole extends StatefulWidget {
 class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   final TextEditingController _wallpaperCtrl = TextEditingController();
   List<String> _presets = [];
+  bool _showLogsTab = false;
+  bool _copied = false;
+  final ScrollController _logScrollCtrl = ScrollController();
 
   @override
   void initState() {
@@ -79,6 +84,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   @override
   void dispose() {
     _wallpaperCtrl.dispose();
+    _logScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -378,9 +384,9 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                                 color: widget.showLiveLogs ? widget.accentColor : Colors.white24,
                               ),
                             ),
-                            onPressed: widget.onToggleLiveLogs,
+                            onPressed: () => setState(() => _showLogsTab = !_showLogsTab),
                             icon: const Icon(Icons.terminal_rounded, size: 17),
-                            label: Text(widget.showLiveLogs ? 'Logs: ON' : 'Live Logs'),
+                            label: Text(_showLogsTab ? 'Back to Console' : 'View Logs'),
                           ),
                           const SizedBox(width: 8),
                           ElevatedButton.icon(
@@ -399,6 +405,108 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                 ),
                 const SizedBox(height: 16),
 
+                if (_showLogsTab) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'SYSTEM & EVAL LIVE LOGS',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
+                      ),
+                      Row(
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: _copied ? const Color(0xFF38EF7D) : widget.accentColor,
+                              side: BorderSide(color: _copied ? const Color(0xFF38EF7D) : widget.accentColor.withOpacity(0.5)),
+                            ),
+                            onPressed: () async {
+                              final txt = CastidoLogger.exportText();
+                              if (txt.isEmpty) return;
+                              await Clipboard.setData(ClipboardData(text: txt));
+                              if (mounted) {
+                                setState(() => _copied = true);
+                                Future.delayed(const Duration(seconds: 2), () {
+                                  if (mounted) setState(() => _copied = false);
+                                });
+                              }
+                            },
+                            icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded, size: 16),
+                            label: Text(_copied ? 'Copied!' : 'Copy All'),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white70,
+                              side: const BorderSide(color: Colors.white24),
+                            ),
+                            onPressed: CastidoLogger.clear,
+                            icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                            label: const Text('Clear'),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: widget.accentColor,
+                              foregroundColor: Colors.black,
+                            ),
+                            onPressed: widget.onToggleLiveLogs,
+                            icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                            label: const Text('Float Mode', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    height: 310,
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF050912),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: ValueListenableBuilder<List<CastidoLogEntry>>(
+                      valueListenable: CastidoLogger.logs,
+                      builder: (context, entries, _) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (_logScrollCtrl.hasClients) {
+                            _logScrollCtrl.jumpTo(_logScrollCtrl.position.maxScrollExtent);
+                          }
+                        });
+                        if (entries.isEmpty) {
+                          return const Center(
+                            child: Text('No logs yet.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+                          );
+                        }
+                        return ListView.builder(
+                          controller: _logScrollCtrl,
+                          itemCount: entries.length,
+                          itemBuilder: (context, i) {
+                            final e = entries[i];
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: SelectableText.rich(
+                                TextSpan(
+                                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.35),
+                                  children: [
+                                    TextSpan(text: '[${e.time}] ', style: const TextStyle(color: Colors.white38)),
+                                    TextSpan(
+                                      text: e.message,
+                                      style: TextStyle(color: CastidoLogger.levelColor(e.level, widget.accentColor)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ] else ...[
                 if (widget.lastError != null && widget.lastError!.isNotEmpty)
                   Container(
                     width: double.infinity,
@@ -551,6 +659,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                     style: TextStyle(color: Colors.white38, fontSize: 11),
                   ),
                 ),
+                ],
               ],
             ),
           ),

@@ -860,7 +860,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
               _buildProtectedLogoHud(size),
 
               // Default-Hidden Live Log Box Overlay
-              if (_showLiveLogs)
+              if (_showLiveLogs && !_showDebugConsole)
                 CastidoLiveLogOverlay(
                   accentColor: _accentColor,
                   onClose: () => setState(() => _showLiveLogs = false),
@@ -918,7 +918,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                     }
                     _notify("Wallpaper Cleared!");
                   },
-                  onToggleLiveLogs: () => setState(() => _showLiveLogs = !_showLiveLogs),
+                  onToggleLiveLogs: () => setState(() {
+                    _showDebugConsole = false;
+                    _showLiveLogs = true;
+                  }),
                   onRunSystemTool: (cmd) {
                     _safeRunShell(cmd);
                     _notify("Opening Tool...");
