@@ -11,6 +11,9 @@ dependencies:
     sdk: flutter
   dart_eval: ^1.0.2
   flutter_eval: ^1.0.1
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_linux: ^1.2.1
 
 dev_dependencies:
   flutter_test:

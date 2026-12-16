@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
 
 import 'app_paths.dart';
 import 'castido_logger.dart';
@@ -13,8 +14,15 @@ import 'dev_server.dart';
 import 'debug_console.dart';
 import 'eval_canvas.dart';
 import 'security_guard.dart';
+import 'video_layer.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    MediaKit.ensureInitialized();
+  } catch (e) {
+    debugPrint('MediaKit init error: $e');
+  }
   runApp(const CastidoOSApp());
 }
 
@@ -69,6 +77,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   List<Color> _gradientColors = [];
   String _gradientDirection = "vertical";
   String _bgImageUrl = "";
+  String _bgVideoUrl = "";
+  bool _bgVideoMuted = true;
+  bool _bgVideoLoop = true;
+  double _bgVideoOpacity = 1.0;
+  String _bgVideoFit = "cover";
   String _manualWallpaperPath = "";
   Color? _sampledLogoBgColor;
   final GlobalKey _bgSampleKey = GlobalKey();
@@ -231,6 +244,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           _evalSelectedIndex = 0;
           _engineMode = (data['mode'] == 'eval' || _evalScript.isNotEmpty) ? 'eval' : 'canvas';
 
+          if (data['background'] == null) { _bgVideoUrl = ''; _bgImageUrl = ''; }
           if (data['background'] != null) {
             final bg = data['background'];
             _bgColor = _parseColor(bg['color'], fallback: _bgColor);
@@ -245,6 +259,17 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
               }
             } else {
               _bgImageUrl = '';
+            }
+
+            final String vidInput = (bg['video'] ?? (bg['type'] == 'video' ? (bg['source'] ?? bg['url'] ?? '') : '')).toString();
+            if (vidInput.isNotEmpty) {
+              _bgVideoUrl = vidInput.startsWith('http') ? vidInput : resolveCastidoPath(vidInput);
+              _bgVideoMuted = bg['muted'] ?? true;
+              _bgVideoLoop = bg['loop'] ?? true;
+              _bgVideoOpacity = ((bg['opacity'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0);
+              _bgVideoFit = (bg['fit'] ?? 'cover').toString();
+            } else {
+              _bgVideoUrl = '';
             }
 
             if (bg['gradientColors'] != null && (bg['gradientColors'] as List).isNotEmpty) {
@@ -779,6 +804,64 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         childWidget = Container(width: w, height: h, color: col);
         break;
 
+      case 'video':
+      case 'video_player':
+        final String rawSrc = (overlay['source'] ?? overlay['video'] ?? overlay['url'] ?? '').toString();
+        final String resolvedSrc = rawSrc.startsWith('http') ? rawSrc : resolveCastidoPath(rawSrc);
+        final double vw = _parseCoordinate(overlay['width'] ?? '320', size.width);
+        final double vh = _parseCoordinate(overlay['height'] ?? '200', size.height);
+        final double vop = ((overlay['opacity'] as num?)?.toDouble() ?? 0.90).clamp(0.0, 1.0);
+        final String vShape = (overlay['shape'] ?? 'rounded').toString();
+        final double vRad = (overlay['radius'] as num?)?.toDouble() ?? 16.0;
+        final int vSides = (overlay['sides'] as num?)?.toInt() ?? 6;
+        final int vStarPts = (overlay['pointsCount'] as num?)?.toInt() ?? 5;
+        final double vInnerRatio = (overlay['innerRatio'] as num?)?.toDouble() ?? 0.45;
+        final bool vMuted = overlay['muted'] ?? true;
+        final bool vLoop = overlay['loop'] ?? true;
+        final double vVol = (overlay['volume'] as num?)?.toDouble() ?? 1.0;
+        final String vFitStr = (overlay['fit'] ?? 'cover').toString();
+        final BoxFit vFit = vFitStr == 'contain'
+            ? BoxFit.contain
+            : (vFitStr == 'fill' ? BoxFit.fill : BoxFit.cover);
+        final Color? vBorderCol = overlay['borderColor'] != null
+            ? _parseColor(overlay['borderColor'])
+            : null;
+        final double vBorderW = (overlay['borderWidth'] as num?)?.toDouble() ?? 0.0;
+
+        List<Offset>? customPts;
+        if (overlay['points'] is List) {
+          customPts = (overlay['points'] as List)
+              .whereType<List>()
+              .where((p) => p.length >= 2)
+              .map((p) => Offset((p[0] as num).toDouble(), (p[1] as num).toDouble()))
+              .toList();
+        }
+
+        childWidget = SizedBox(
+          width: vw,
+          height: vh,
+          child: rawSrc.isEmpty
+              ? const SizedBox.shrink()
+              : CastidoVideoSurface(
+                  key: ValueKey('ov_vid_${resolvedSrc}_${vShape}_${vMuted}_$vLoop'),
+                  source: resolvedSrc,
+                  muted: vMuted,
+                  loop: vLoop,
+                  volume: vVol,
+                  opacity: vop,
+                  fit: vFit,
+                  shape: vShape,
+                  radius: vRad,
+                  sides: vSides,
+                  starPoints: vStarPts,
+                  innerRatio: vInnerRatio,
+                  customPoints: customPts,
+                  borderColor: vBorderCol,
+                  borderWidth: vBorderW,
+                ),
+        );
+        break;
+
       case 'image':
         final String src = (overlay['source'] ?? overlay['image'] ?? overlay['url'] ?? '').toString();
         final double w = _parseCoordinate(overlay['width'] ?? '260', size.width);
@@ -1005,6 +1088,23 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   decoration: backgroundDecoration,
                   child: Stack(
                     children: [
+                      // Background Video Wallpaper Layer (60fps libmpv Texture)
+                      if (_bgVideoUrl.isNotEmpty)
+                        Positioned.fill(
+                          child: CastidoVideoSurface(
+                            key: ValueKey('bg_vid_${_bgVideoUrl}_${_bgVideoMuted}_$_bgVideoLoop'),
+                            source: _bgVideoUrl,
+                            muted: _bgVideoMuted,
+                            loop: _bgVideoLoop,
+                            opacity: _bgVideoOpacity,
+                            fit: _bgVideoFit == 'contain'
+                                ? BoxFit.contain
+                                : (_bgVideoFit == 'fill' ? BoxFit.fill : BoxFit.cover),
+                            shape: 'rectangle',
+                            radius: 0.0,
+                          ),
+                        ),
+
                       // Background Wallpaper Layer (Supports Adjust / Crop / Zoom)
                       if (activeBgImg.isNotEmpty) _buildWallpaperLayer(activeBgImg),
 
