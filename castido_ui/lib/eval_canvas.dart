@@ -4,6 +4,7 @@ import 'package:dart_eval/dart_eval.dart';
 import 'package:flutter_eval/flutter_eval.dart';
 
 import 'security_guard.dart';
+import 'castido_logger.dart';
 
 class CastidoEvalCanvas extends StatefulWidget {
   final String scriptCode;
@@ -72,6 +73,7 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
     }
 
     try {
+      CastidoLogger.info('Eval: Compiling script (${widget.scriptCode.length} chars)...');
       final compiler = Compiler();
       compiler.addPlugin(flutterEvalPlugin);
 
@@ -84,6 +86,7 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
       final runtime = Runtime.ofProgram(program);
       runtime.addPlugin(flutterEvalPlugin);
 
+      CastidoLogger.success('Eval: Script compiled & running.');
       setState(() {
         _runtime = runtime;
         _t = 0.0;
@@ -98,6 +101,7 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
       }
     } catch (e, stack) {
       debugPrint('❌ EVAL COMPILE EXCEPTION: $e\n$stack');
+      CastidoLogger.error('Eval Compile Error: $e');
       setState(() => _error = 'Eval Compile Error: $e');
       widget.onEvalError(_error!);
     }
@@ -168,6 +172,7 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
       return (result as dynamic).$value as Widget;
     } catch (e, stack) {
       debugPrint('❌ EVAL RUNTIME EXCEPTION: $e\n$stack');
+      CastidoLogger.error('Eval Runtime Error: $e');
       return Center(
         child: Text(
           'Eval Runtime Error: $e',

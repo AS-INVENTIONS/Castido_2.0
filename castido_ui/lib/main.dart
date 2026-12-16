@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app_paths.dart';
+import 'castido_logger.dart';
 import 'dev_server.dart';
 import 'debug_console.dart';
 import 'eval_canvas.dart';
@@ -46,6 +47,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
 
   // Debug Console & Error Tracking
   bool _showDebugConsole = false;
+  bool _showLiveLogs = false;
   String? _lastJsonError;
   int _logoTapCount = 0;
   DateTime _lastLogoTap = DateTime.now();
@@ -66,6 +68,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   String _gradientDirection = "vertical";
   String _bgImageUrl = "";
   String _manualWallpaperPath = "";
+  String _wallpaperFit = "cover";
+  double _wallpaperAlignX = 0.0;
+  double _wallpaperAlignY = 0.0;
+  double _wallpaperZoom = 1.0;
 
   // Native Canvas Overlays & Apps
   List<Map<String, dynamic>> _overlays = [];
@@ -94,6 +100,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   void initState() {
     super.initState();
     _loadFallbackDefaults();
+    _loadWallpaperConfig();
     _loadExternalJsonTheme();
     _startDevServer();
     _updateTime();
@@ -134,6 +141,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         final wpPath = resolveCastidoPath('cached_wallpaper.jpg');
         await File(wpPath).writeAsBytes(bytes);
         setState(() => _manualWallpaperPath = wpPath);
+        await _saveWallpaperConfig();
         _notify("Wallpaper Uploaded & Saved Offline!");
       },
       onAction: (action, cmd) {
@@ -171,9 +179,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       _notify("Downloading Wallpaper...");
       await _autoCacheOfflineWallpaper(input);
       setState(() => _manualWallpaperPath = resolveCastidoPath('cached_wallpaper.jpg'));
+      await _saveWallpaperConfig();
       _notify("Wallpaper Saved Offline!");
     } else if (File(input).existsSync()) {
       setState(() => _manualWallpaperPath = input);
+      await _saveWallpaperConfig();
       _notify("Local Wallpaper Applied!");
     } else {
       _notify("Invalid URL or File Path!");
@@ -381,7 +391,78 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     });
   }
 
+  Future<void> _loadWallpaperConfig() async {
+    try {
+      final cfgFile = File(resolveCastidoPath('wallpaper_config.json'));
+      if (await cfgFile.exists()) {
+        final cfg = jsonDecode(await cfgFile.readAsString());
+        if (mounted) {
+          setState(() {
+            _manualWallpaperPath = cfg['path']?.toString() ?? '';
+            _wallpaperFit = cfg['fit']?.toString() ?? 'cover';
+            _wallpaperAlignX = (cfg['alignX'] as num?)?.toDouble() ?? 0.0;
+            _wallpaperAlignY = (cfg['alignY'] as num?)?.toDouble() ?? 0.0;
+            _wallpaperZoom = (cfg['zoom'] as num?)?.toDouble() ?? 1.0;
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveWallpaperConfig() async {
+    try {
+      final cfgFile = File(resolveCastidoPath('wallpaper_config.json'));
+      await cfgFile.writeAsString(jsonEncode({
+        'path': _manualWallpaperPath,
+        'fit': _wallpaperFit,
+        'alignX': _wallpaperAlignX,
+        'alignY': _wallpaperAlignY,
+        'zoom': _wallpaperZoom,
+      }));
+    } catch (_) {}
+  }
+
+  Widget _buildWallpaperLayer(String activeBgImg) {
+    if (activeBgImg.isEmpty) return const SizedBox.shrink();
+    final BoxFit fit = _wallpaperFit == 'contain'
+        ? BoxFit.contain
+        : (_wallpaperFit == 'fill' ? BoxFit.fill : BoxFit.cover);
+    final Alignment align = Alignment(_wallpaperAlignX, _wallpaperAlignY);
+    Widget imgWidget;
+    if (activeBgImg.startsWith('http')) {
+      imgWidget = Image.network(
+        activeBgImg,
+        fit: fit,
+        alignment: align,
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+    } else if (File(activeBgImg).existsSync()) {
+      imgWidget = Image.file(
+        File(activeBgImg),
+        fit: fit,
+        alignment: align,
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+    } else {
+      return const SizedBox.shrink();
+    }
+    return Positioned.fill(
+      child: ClipRect(
+        child: Transform.scale(
+          scale: _wallpaperZoom,
+          alignment: align,
+          child: imgWidget,
+        ),
+      ),
+    );
+  }
+
   void _notify(String msg) {
+    CastidoLogger.info(msg);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -576,19 +657,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     final selectedApp = _apps.isNotEmpty ? _apps[_selectedIndex] : null;
     final String activeBgImg = _manualWallpaperPath.isNotEmpty ? _manualWallpaperPath : _bgImageUrl;
 
-    DecorationImage? bgImageDeco;
-    if (activeBgImg.isNotEmpty) {
-      if (activeBgImg.startsWith('http')) {
-        bgImageDeco = DecorationImage(image: NetworkImage(activeBgImg), fit: BoxFit.cover);
-      } else if (File(activeBgImg).existsSync()) {
-        bgImageDeco = DecorationImage(image: FileImage(File(activeBgImg)), fit: BoxFit.cover);
-      }
-    }
-
     final BoxDecoration backgroundDecoration = BoxDecoration(
       color: _bgColor,
-      image: bgImageDeco,
-      gradient: (bgImageDeco == null && _gradientColors.length >= 2)
+      gradient: (_gradientColors.length >= 2)
           ? LinearGradient(
               begin: _gradientDirection == 'horizontal' ? Alignment.centerLeft : Alignment.topCenter,
               end: _gradientDirection == 'horizontal' ? Alignment.centerRight : Alignment.bottomCenter,
@@ -637,6 +708,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                 _loadExternalJsonTheme();
                 return;
               }
+              if (event.logicalKey == LogicalKeyboardKey.f11 ||
+                  (isCtrl && event.logicalKey == LogicalKeyboardKey.keyL) ||
+                  (_engineMode == 'canvas' && event.logicalKey == LogicalKeyboardKey.keyL)) {
+                setState(() => _showLiveLogs = !_showLiveLogs);
+                return;
+              }
             }
 
             if (_engineMode == 'eval') {
@@ -677,6 +754,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           },
           child: Stack(
             children: [
+              // Background Wallpaper Layer (Supports Adjust / Crop / Zoom)
+              if (activeBgImg.isNotEmpty) _buildWallpaperLayer(activeBgImg),
+
               // MODE A: Full flutter_eval Script Sandbox Canvas
               if (_engineMode == 'eval')
                 Positioned.fill(
@@ -779,6 +859,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
               // Protected AS-INVENTIONS Vault HUD
               _buildProtectedLogoHud(size),
 
+              // Default-Hidden Live Log Box Overlay
+              if (_showLiveLogs)
+                CastidoLiveLogOverlay(
+                  accentColor: _accentColor,
+                  onClose: () => setState(() => _showLiveLogs = false),
+                ),
+
               // Hidden Developer Console Overlay
               if (_showDebugConsole)
                 CastidoDebugConsole(
@@ -787,6 +874,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   currentThemeName: _themeName,
                   lastError: _lastJsonError,
                   accentColor: _accentColor,
+                  activeWallpaperPath: activeBgImg,
+                  wallpaperFit: _wallpaperFit,
+                  wallpaperAlignX: _wallpaperAlignX,
+                  wallpaperAlignY: _wallpaperAlignY,
+                  wallpaperZoom: _wallpaperZoom,
+                  showLiveLogs: _showLiveLogs,
                   onClose: () => setState(() => _showDebugConsole = false),
                   onReload: () => _loadExternalJsonTheme(),
                   onSelectPreset: (file) async {
@@ -794,21 +887,38 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                     if (await f.exists()) {
                       await File(resolveCastidoPath('theme.json')).writeAsString(await f.readAsString());
                       setState(() => _manualWallpaperPath = '');
+                      await _saveWallpaperConfig();
                       await _loadExternalJsonTheme();
                     }
                   },
                   onSetWallpaperUrl: (url) => _applyWallpaperFromInput(url),
+                  onUpdateWallpaperAdjust: (fit, ax, ay, zoom) async {
+                    setState(() {
+                      _wallpaperFit = fit;
+                      _wallpaperAlignX = ax;
+                      _wallpaperAlignY = ay;
+                      _wallpaperZoom = zoom;
+                    });
+                    await _saveWallpaperConfig();
+                    _notify("Wallpaper Position Saved!");
+                  },
                   onClearWallpaper: () async {
                     setState(() {
                       _manualWallpaperPath = '';
                       _bgImageUrl = '';
+                      _wallpaperFit = 'cover';
+                      _wallpaperAlignX = 0.0;
+                      _wallpaperAlignY = 0.0;
+                      _wallpaperZoom = 1.0;
                     });
+                    await _saveWallpaperConfig();
                     final wpFile = File(resolveCastidoPath('cached_wallpaper.jpg'));
                     if (wpFile.existsSync()) {
                       wpFile.deleteSync();
                     }
                     _notify("Wallpaper Cleared!");
                   },
+                  onToggleLiveLogs: () => setState(() => _showLiveLogs = !_showLiveLogs),
                   onRunSystemTool: (cmd) {
                     _safeRunShell(cmd);
                     _notify("Opening Tool...");

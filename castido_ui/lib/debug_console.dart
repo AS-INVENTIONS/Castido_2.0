@@ -8,11 +8,19 @@ class CastidoDebugConsole extends StatefulWidget {
   final String currentThemeName;
   final String? lastError;
   final Color accentColor;
+  final String activeWallpaperPath;
+  final String wallpaperFit;
+  final double wallpaperAlignX;
+  final double wallpaperAlignY;
+  final double wallpaperZoom;
+  final bool showLiveLogs;
   final VoidCallback onClose;
   final VoidCallback onReload;
   final Future<void> Function(String presetFile) onSelectPreset;
   final Future<void> Function(String url) onSetWallpaperUrl;
+  final Future<void> Function(String fit, double alignX, double alignY, double zoom) onUpdateWallpaperAdjust;
   final Future<void> Function() onClearWallpaper;
+  final VoidCallback onToggleLiveLogs;
   final void Function(String cmd) onRunSystemTool;
 
   const CastidoDebugConsole({
@@ -22,11 +30,19 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.currentThemeName,
     required this.lastError,
     required this.accentColor,
+    required this.activeWallpaperPath,
+    required this.wallpaperFit,
+    required this.wallpaperAlignX,
+    required this.wallpaperAlignY,
+    required this.wallpaperZoom,
+    required this.showLiveLogs,
     required this.onClose,
     required this.onReload,
     required this.onSelectPreset,
     required this.onSetWallpaperUrl,
+    required this.onUpdateWallpaperAdjust,
     required this.onClearWallpaper,
+    required this.onToggleLiveLogs,
     required this.onRunSystemTool,
   });
 
@@ -41,6 +57,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   @override
   void initState() {
     super.initState();
+    _wallpaperCtrl.text = widget.activeWallpaperPath;
     _scanPresets();
   }
 
@@ -65,14 +82,212 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     super.dispose();
   }
 
+  Future<void> _openWallpaperAdjustDialog() async {
+    final imgPath = widget.activeWallpaperPath.isNotEmpty
+        ? widget.activeWallpaperPath
+        : _wallpaperCtrl.text.trim();
+    if (imgPath.isEmpty) return;
+
+    String fitMode = widget.wallpaperFit;
+    double ax = widget.wallpaperAlignX;
+    double ay = widget.wallpaperAlignY;
+    double zoom = widget.wallpaperZoom;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final BoxFit boxFit = fitMode == 'contain'
+                ? BoxFit.contain
+                : (fitMode == 'fill' ? BoxFit.fill : BoxFit.cover);
+            final Alignment align = Alignment(ax, ay);
+
+            Widget previewImg;
+            if (imgPath.startsWith('http')) {
+              previewImg = Image.network(
+                imgPath,
+                fit: boxFit,
+                alignment: align,
+                width: double.infinity,
+                height: double.infinity,
+                errorBuilder: (_, __, ___) => const Center(
+                  child: Text('Image load error', style: TextStyle(color: Colors.redAccent)),
+                ),
+              );
+            } else if (File(imgPath).existsSync()) {
+              previewImg = Image.file(
+                File(imgPath),
+                fit: boxFit,
+                alignment: align,
+                width: double.infinity,
+                height: double.infinity,
+              );
+            } else {
+              previewImg = const Center(
+                child: Text('Wallpaper file not found', style: TextStyle(color: Colors.redAccent)),
+              );
+            }
+
+            return Dialog(
+              backgroundColor: const Color(0xFF0B1120),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(color: widget.accentColor.withOpacity(0.6), width: 1.5),
+              ),
+              child: Container(
+                width: 640,
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'ADJUST & CROP WALLPAPER (16:9 TV FRAME)',
+                          style: TextStyle(
+                            color: widget.accentColor,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 14,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Drag inside the preview to move the visible area. Use Zoom slider for extra crop.',
+                      style: TextStyle(color: Colors.white54, fontSize: 12),
+                    ),
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.black,
+                          border: Border.all(color: widget.accentColor.withOpacity(0.5)),
+                        ),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: GestureDetector(
+                            onPanUpdate: (d) {
+                              setModalState(() {
+                                ax = (ax - d.delta.dx / 150.0).clamp(-1.0, 1.0);
+                                ay = (ay - d.delta.dy / 90.0).clamp(-1.0, 1.0);
+                              });
+                            },
+                            child: ClipRect(
+                              child: Transform.scale(
+                                scale: zoom,
+                                alignment: align,
+                                child: previewImg,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Text('Fit:', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                        const SizedBox(width: 10),
+                        ...['cover', 'contain', 'fill'].map((m) {
+                          final active = fitMode == m;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(m.toUpperCase()),
+                              selected: active,
+                              selectedColor: widget.accentColor,
+                              backgroundColor: const Color(0xFF1E293B),
+                              labelStyle: TextStyle(
+                                color: active ? Colors.black : Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
+                              ),
+                              onSelected: (_) => setModalState(() => fitMode = m),
+                            ),
+                          );
+                        }),
+                        const Spacer(),
+                        Text(
+                          'X:${ax.toStringAsFixed(2)} Y:${ay.toStringAsFixed(2)}',
+                          style: const TextStyle(color: Colors.white54, fontSize: 11, fontFamily: 'monospace'),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        Text('Zoom (${zoom.toStringAsFixed(2)}x):', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                        Expanded(
+                          child: Slider(
+                            value: zoom,
+                            min: 1.0,
+                            max: 2.5,
+                            divisions: 30,
+                            activeColor: widget.accentColor,
+                            onChanged: (v) => setModalState(() => zoom = v),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () {
+                            setModalState(() {
+                              fitMode = 'cover';
+                              ax = 0.0;
+                              ay = 0.0;
+                              zoom = 1.0;
+                            });
+                          },
+                          child: const Text('Reset Center', style: TextStyle(color: Colors.white70)),
+                        ),
+                        const SizedBox(width: 10),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: widget.accentColor,
+                            foregroundColor: Colors.black,
+                          ),
+                          onPressed: () async {
+                            await widget.onUpdateWallpaperAdjust(fitMode, ax, ay, zoom);
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          },
+                          icon: const Icon(Icons.check_rounded, size: 18),
+                          label: const Text('Save & Apply', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bool hasWp = widget.activeWallpaperPath.isNotEmpty || _wallpaperCtrl.text.trim().isNotEmpty;
+
     return Container(
       color: Colors.black.withOpacity(0.75),
       child: Center(
         child: Container(
-          width: 720,
-          constraints: const BoxConstraints(maxHeight: 600),
+          width: 740,
+          constraints: const BoxConstraints(maxHeight: 620),
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
             color: const Color(0xFF0B1120),
@@ -91,7 +306,6 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Header
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -127,7 +341,6 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                 ),
                 const Divider(color: Colors.white12, height: 26),
 
-                // Network Developer Port Status
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -156,21 +369,36 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                           ),
                         ],
                       ),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: widget.accentColor.withOpacity(0.2),
-                          foregroundColor: widget.accentColor,
-                        ),
-                        onPressed: widget.onReload,
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: const Text('Reload JSON'),
+                      Row(
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: widget.showLiveLogs ? widget.accentColor : Colors.white70,
+                              side: BorderSide(
+                                color: widget.showLiveLogs ? widget.accentColor : Colors.white24,
+                              ),
+                            ),
+                            onPressed: widget.onToggleLiveLogs,
+                            icon: const Icon(Icons.terminal_rounded, size: 17),
+                            label: Text(widget.showLiveLogs ? 'Logs: ON' : 'Live Logs'),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: widget.accentColor.withOpacity(0.2),
+                              foregroundColor: widget.accentColor,
+                            ),
+                            onPressed: widget.onReload,
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('Reload JSON'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 16),
 
-                // JSON Error Monitor
                 if (widget.lastError != null && widget.lastError!.isNotEmpty)
                   Container(
                     width: double.infinity,
@@ -187,7 +415,6 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                     ),
                   ),
 
-                // Saved Themes Vault (themes/ folder)
                 const Text(
                   'SAVED THEME PRESETS (themes/)',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
@@ -210,9 +437,8 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                       ),
                 const SizedBox(height: 18),
 
-                // Wallpaper Linker (Direct URL -> Offline Cache)
                 const Text(
-                  'WALLPAPER MANAGER (Link or Clear)',
+                  'WALLPAPER MANAGER (Browse / Link / Adjust Crop)',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
                 ),
                 const SizedBox(height: 8),
@@ -226,12 +452,16 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                       ),
                       onPressed: () async {
                         try {
-                          final result = await Process.run("zenity", ["--file-selection", "--file-filter=Images (png jpg jpeg) | *.png *.jpg *.jpeg"]);
+                          final result = await Process.run("zenity", [
+                            "--file-selection",
+                            "--file-filter=Images (png jpg jpeg webp) | *.png *.jpg *.jpeg *.webp"
+                          ]);
                           if (result.exitCode == 0) {
                             final path = result.stdout.toString().trim();
                             if (path.isNotEmpty) {
                               _wallpaperCtrl.text = path;
-                              widget.onSetWallpaperUrl(path);
+                              await widget.onSetWallpaperUrl(path);
+                              if (mounted) _openWallpaperAdjustDialog();
                             }
                           }
                         } catch (_) {}
@@ -262,14 +492,25 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: widget.accentColor,
                         foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                       ),
-                      onPressed: () {
+                      onPressed: () async {
                         if (_wallpaperCtrl.text.trim().isNotEmpty) {
-                          widget.onSetWallpaperUrl(_wallpaperCtrl.text.trim());
+                          await widget.onSetWallpaperUrl(_wallpaperCtrl.text.trim());
                         }
                       },
                       child: const Text('Apply', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                    const SizedBox(width: 6),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: widget.accentColor,
+                        side: BorderSide(color: widget.accentColor.withOpacity(0.6)),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+                      ),
+                      onPressed: hasWp ? _openWallpaperAdjustDialog : null,
+                      icon: const Icon(Icons.crop_rounded, size: 17),
+                      label: const Text('Adjust'),
                     ),
                     const SizedBox(width: 6),
                     OutlinedButton(
@@ -278,14 +519,16 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                         side: const BorderSide(color: Colors.redAccent),
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                       ),
-                      onPressed: widget.onClearWallpaper,
+                      onPressed: () {
+                        _wallpaperCtrl.clear();
+                        widget.onClearWallpaper();
+                      },
                       child: const Text('Clear'),
                     ),
                   ],
                 ),
                 const SizedBox(height: 20),
 
-                // Hidden System Apps & Tools
                 const Text(
                   'HIDDEN SYSTEM TOOLS (Admin Only)',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
@@ -304,7 +547,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                 const SizedBox(height: 14),
                 const Center(
                   child: Text(
-                    'Tip: Press D key or Triple-Click AS-INVENTIONS Logo anytime to toggle this console',
+                    'Tip: Press D (or Ctrl+D) for Console | Ctrl+L (or F11) for Live Logs',
                     style: TextStyle(color: Colors.white38, fontSize: 11),
                   ),
                 ),

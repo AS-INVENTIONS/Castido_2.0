@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'app_paths.dart';
+import 'castido_logger.dart';
 
 class CastidoDevServer {
   HttpServer? _server;
@@ -66,6 +67,7 @@ class CastidoDevServer {
     }
 
     final path = req.uri.path;
+    CastidoLogger.info('HTTP ${req.method} $path');
 
     try {
       if (req.method == 'GET' && path == '/api/status') {
@@ -137,6 +139,7 @@ class CastidoDevServer {
         res.write('Not Found');
       }
     } catch (e) {
+      CastidoLogger.error('HTTP Error ($path): $e');
       res.statusCode = HttpStatus.internalServerError;
       res.write(jsonEncode({'error': e.toString()}));
     }
