@@ -163,7 +163,6 @@ class _CastidoShapeBorderPainter extends CustomPainter {
   final List<Offset>? customPoints;
   final Color borderColor;
   final double borderWidth;
-  final bool hwAccel;
 
   _CastidoShapeBorderPainter({
     required this.shape,
@@ -219,6 +218,7 @@ class CastidoVideoSurface extends StatefulWidget {
   final List<Offset>? customPoints;
   final Color? borderColor;
   final double borderWidth;
+  final bool hwAccel;
 
   const CastidoVideoSurface({
     super.key,
