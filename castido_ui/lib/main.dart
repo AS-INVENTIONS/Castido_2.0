@@ -82,6 +82,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   bool _bgVideoLoop = true;
   double _bgVideoOpacity = 1.0;
   String _bgVideoFit = "cover";
+  bool _bgVideoHwAccel = false;
   String _manualWallpaperPath = "";
   Color? _sampledLogoBgColor;
   final GlobalKey _bgSampleKey = GlobalKey();
@@ -268,6 +269,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
               _bgVideoLoop = bg['loop'] ?? true;
               _bgVideoOpacity = ((bg['opacity'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0);
               _bgVideoFit = (bg['fit'] ?? 'cover').toString();
+              _bgVideoHwAccel = bg['hwAccel'] ?? false;
             } else {
               _bgVideoUrl = '';
             }
@@ -827,6 +829,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
             ? _parseColor(overlay['borderColor'])
             : null;
         final double vBorderW = (overlay['borderWidth'] as num?)?.toDouble() ?? 0.0;
+        final bool vHwAccel = overlay['hwAccel'] ?? false;
 
         List<Offset>? customPts;
         if (overlay['points'] is List) {
@@ -858,6 +861,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   customPoints: customPts,
                   borderColor: vBorderCol,
                   borderWidth: vBorderW,
+                  hwAccel: vHwAccel,
                 ),
         );
         break;
@@ -1022,6 +1026,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
             final isCtrl = HardwareKeyboard.instance.isControlPressed;
 
             if (event is KeyDownEvent) {
+              if (isCtrl && event.logicalKey == LogicalKeyboardKey.keyQ) {
+                _devServer.stop();
+                exit(0);
+              }
               if (event.logicalKey == LogicalKeyboardKey.f12 ||
                   (isCtrl && event.logicalKey == LogicalKeyboardKey.keyD) ||
                   (_engineMode == 'canvas' && event.logicalKey == LogicalKeyboardKey.keyD)) {
@@ -1101,6 +1109,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                                 ? BoxFit.contain
                                 : (_bgVideoFit == 'fill' ? BoxFit.fill : BoxFit.cover),
                             shape: 'rectangle',
+                            hwAccel: _bgVideoHwAccel,
                             radius: 0.0,
                           ),
                         ),

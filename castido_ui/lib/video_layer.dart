@@ -163,6 +163,7 @@ class _CastidoShapeBorderPainter extends CustomPainter {
   final List<Offset>? customPoints;
   final Color borderColor;
   final double borderWidth;
+  final bool hwAccel;
 
   _CastidoShapeBorderPainter({
     required this.shape,
@@ -235,6 +236,7 @@ class CastidoVideoSurface extends StatefulWidget {
     this.customPoints,
     this.borderColor,
     this.borderWidth = 0.0,
+    this.hwAccel = false,
   });
 
   @override
@@ -251,7 +253,13 @@ class _CastidoVideoSurfaceState extends State<CastidoVideoSurface> with WidgetsB
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _player = Player();
-    _controller = VideoController(_player);
+    _controller = VideoController(
+      _player,
+      configuration: VideoControllerConfiguration(
+        enableHardwareAcceleration: widget.hwAccel,
+        hwdec: widget.hwAccel ? 'auto-safe' : 'no',
+      ),
+    );
     _configureAndOpen();
   }
 
@@ -261,7 +269,7 @@ class _CastidoVideoSurfaceState extends State<CastidoVideoSurface> with WidgetsB
       await _player.setVolume(widget.muted ? 0.0 : (widget.volume * 100.0).clamp(0.0, 100.0));
       if (widget.source.isNotEmpty) {
         await _player.open(Media(widget.source), play: true);
-        CastidoLogger.info('Video Playing: ${widget.source}');
+        CastidoLogger.info('Video Playing (hwAccel=${widget.hwAccel}): ${widget.source}');
       }
     } catch (e) {
       CastidoLogger.error('Video Error: $e');
