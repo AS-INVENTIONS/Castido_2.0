@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_paths.dart';
 import 'dev_server.dart';
 import 'debug_console.dart';
 import 'eval_canvas.dart';
@@ -49,9 +50,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   int _logoTapCount = 0;
   DateTime _lastLogoTap = DateTime.now();
 
-  // Engine Mode: "canvas" (Native Fast JSON) or "eval" (Full Flutter Script Sandbox)
+  // Engine Mode: "canvas" or "eval"
   String _engineMode = "canvas";
   String _evalScript = "";
+  String _evalSearchQuery = "";
+  int _evalSelectedIndex = 0;
 
   // Theme State
   String _themeName = "Default Canvas";
@@ -67,6 +70,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   // Native Canvas Overlays & Apps
   List<Map<String, dynamic>> _overlays = [];
   String _mathCurve = "horizontal";
+  String _formulaX = "";
+  String _formulaY = "";
   double _originX = 0.5;
   double _originY = 0.62;
   double _spacing = 120.0;
@@ -77,7 +82,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   double _cardRadius = 16.0;
   List<Map<String, dynamic>> _apps = [];
 
-  // Protected AS-INVENTIONS Logo HUD (Immutable Top Layer)
+  // Protected AS-INVENTIONS Logo HUD
   String _logoAnchor = "top-left";
   double _logoOpacity = 0.95;
   String _logoTint = "auto";
@@ -107,7 +112,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       onApplyThemeJson: (rawJson) async {
         try {
           jsonDecode(rawJson);
-          await File('theme.json').writeAsString(rawJson);
+          await File(resolveCastidoPath('theme.json')).writeAsString(rawJson);
           await _loadExternalJsonTheme();
           return null;
         } catch (e) {
@@ -116,9 +121,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         }
       },
       onApplyPreset: (presetFile) async {
-        final f = File('themes/$presetFile');
+        final f = File(resolveCastidoPath('themes/$presetFile'));
         if (await f.exists()) {
-          await File('theme.json').writeAsString(await f.readAsString());
+          await File(resolveCastidoPath('theme.json')).writeAsString(await f.readAsString());
           await _loadExternalJsonTheme();
           return true;
         }
@@ -126,8 +131,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       },
       onApplyWallpaperUrl: (url) async => await _applyWallpaperFromInput(url),
       onUploadWallpaperBytes: (bytes) async {
-        await File('cached_wallpaper.jpg').writeAsBytes(bytes);
-        setState(() => _manualWallpaperPath = 'cached_wallpaper.jpg');
+        final wpPath = resolveCastidoPath('cached_wallpaper.jpg');
+        await File(wpPath).writeAsBytes(bytes);
+        setState(() => _manualWallpaperPath = wpPath);
         _notify("Wallpaper Uploaded & Saved Offline!");
       },
       onAction: (action, cmd) {
@@ -153,8 +159,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       final response = await request.close();
       if (response.statusCode == 200) {
         final bytes = await response.fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
-        await File('cached_wallpaper.jpg').writeAsBytes(bytes);
-        if (mounted) setState(() => _bgImageUrl = 'cached_wallpaper.jpg');
+        final wpPath = resolveCastidoPath('cached_wallpaper.jpg');
+        await File(wpPath).writeAsBytes(bytes);
+        if (mounted) setState(() => _bgImageUrl = wpPath);
       }
     } catch (_) {}
   }
@@ -163,7 +170,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     if (input.startsWith('http')) {
       _notify("Downloading Wallpaper...");
       await _autoCacheOfflineWallpaper(input);
-      setState(() => _manualWallpaperPath = 'cached_wallpaper.jpg');
+      setState(() => _manualWallpaperPath = resolveCastidoPath('cached_wallpaper.jpg'));
       _notify("Wallpaper Saved Offline!");
     } else if (File(input).existsSync()) {
       setState(() => _manualWallpaperPath = input);
@@ -175,31 +182,46 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
 
   Future<void> _loadExternalJsonTheme() async {
     try {
-      final file = File('theme.json');
+      final file = File(resolveCastidoPath('theme.json'));
       if (await file.exists()) {
         final content = await file.readAsString();
         final dynamic data = jsonDecode(content);
+
+        String loadedScript = data['script']?.toString() ?? '';
+        final String scriptFile = data['scriptFile']?.toString() ?? '';
+        if (loadedScript.isEmpty && scriptFile.isNotEmpty) {
+          if (scriptFile.contains('..') || scriptFile.startsWith('/')) {
+            throw Exception('Unsafe scriptFile path: $scriptFile');
+          }
+          final sFile = File(resolveCastidoPath(scriptFile));
+          if (await sFile.exists()) {
+            loadedScript = await sFile.readAsString();
+          } else {
+            throw Exception('Script file not found: $scriptFile');
+          }
+        }
 
         setState(() {
           _lastJsonError = null;
           _themeName = data['themeName'] ?? _themeName;
           _accentColor = _parseColor(data['accentColor'], fallback: _accentColor);
 
-          // Engine Mode check (Native Canvas vs flutter_eval Script)
-          _evalScript = data['script']?.toString() ?? '';
+          _evalScript = loadedScript;
+          _evalSearchQuery = '';
+          _evalSelectedIndex = 0;
           _engineMode = (data['mode'] == 'eval' || _evalScript.isNotEmpty) ? 'eval' : 'canvas';
 
-          // Background
           if (data['background'] != null) {
             final bg = data['background'];
             _bgColor = _parseColor(bg['color'], fallback: _bgColor);
             final String imgInput = bg['image'] ?? '';
             if (imgInput.isNotEmpty) {
               if (imgInput.startsWith('http')) {
-                if (File('cached_wallpaper.jpg').existsSync()) _bgImageUrl = 'cached_wallpaper.jpg';
+                final cachedPath = resolveCastidoPath('cached_wallpaper.jpg');
+                if (File(cachedPath).existsSync()) _bgImageUrl = cachedPath;
                 _autoCacheOfflineWallpaper(imgInput);
               } else {
-                _bgImageUrl = imgInput;
+                _bgImageUrl = resolveCastidoPath(imgInput);
               }
             } else {
               _bgImageUrl = '';
@@ -229,6 +251,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           if (data['appsDeck'] != null) {
             final deck = data['appsDeck'];
             _mathCurve = deck['mathCurve'] ?? _mathCurve;
+            _formulaX = deck['formulaX']?.toString() ?? '';
+            _formulaY = deck['formulaY']?.toString() ?? '';
             _spacing = (deck['spacing'] as num?)?.toDouble() ?? _spacing;
             _focusedScale = (deck['focusedScale'] as num?)?.toDouble() ?? _focusedScale;
             _unfocusedScale = (deck['unfocusedScale'] as num?)?.toDouble() ?? _unfocusedScale;
@@ -259,7 +283,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       }
     } catch (e) {
       setState(() => _lastJsonError = e.toString());
-      _notify("JSON Error! Triple-Click Logo for Debug Console");
+      _notify("JSON/Script Error! Triple-Click Logo for Debug Console");
     }
   }
 
@@ -294,11 +318,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   }
 
   void _safeRunShell(String cmd) {
+    if (cmd.trim().isEmpty) return;
     if (!CastidoSecurityGuard.isShellCommandSafe(cmd)) {
       _notify("Blocked Unsafe Shell Command!");
       return;
     }
-    Process.run('bash', ['-c', cmd]);
+    Process.start('bash', ['-c', cmd], mode: ProcessStartMode.detached);
   }
 
   void _handleOverlayAction(Map<String, dynamic> overlay) {
@@ -315,13 +340,17 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       _loadExternalJsonTheme();
     } else if (action == 'debug') {
       setState(() => _showDebugConsole = !_showDebugConsole);
-    } else if (action == 'launch_cmd' && cmd != null) {
-      _safeRunShell(cmd.toString());
-      _notify("Launching...");
+    } else if (action == 'launch_cmd') {
+      if (cmd != null && cmd.toString().trim().isNotEmpty) {
+        _safeRunShell(cmd.toString());
+        _notify("Launching...");
+      } else {
+        _notify("No command configured for this item.");
+      }
       return;
     }
 
-    if (cmd != null && cmd.toString().isNotEmpty) {
+    if (cmd != null && cmd.toString().trim().isNotEmpty) {
       _safeRunShell(cmd.toString());
       _notify("Executed: $cmd");
     }
@@ -371,11 +400,30 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     _notify("Launching ${app['name']}...");
   }
 
+  double _evalMathExpr(String expr, Map<String, double> vars) {
+    try {
+      return _MathExprParser(expr, vars).parse();
+    } catch (_) {
+      return 0.0;
+    }
+  }
+
   Offset _computeItemPosition(int index, Size size) {
     final origin = Offset(size.width * _originX, size.height * _originY);
     final int dist = index - _selectedIndex;
 
     switch (_mathCurve) {
+      case 'custom':
+        final vars = <String, double>{
+          'dist': dist.toDouble(),
+          'index': index.toDouble(),
+          'count': _apps.length.toDouble(),
+          'spacing': _spacing,
+          'pi': math.pi,
+        };
+        final dx = _formulaX.isNotEmpty ? _evalMathExpr(_formulaX, vars) : dist * _spacing;
+        final dy = _formulaY.isNotEmpty ? _evalMathExpr(_formulaY, vars) : 0.0;
+        return Offset(origin.dx + dx, origin.dy + dy);
       case 'vertical':
         return Offset(origin.dx, origin.dy + (dist * _spacing));
       case 'circle':
@@ -558,43 +606,72 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           focusNode: _focusNode,
           autofocus: true,
           onKeyEvent: (KeyEvent event) {
-            if (event is KeyDownEvent) {
-              if (_showDebugConsole) {
-                if (event.logicalKey == LogicalKeyboardKey.escape) {
-                  setState(() => _showDebugConsole = false);
-                }
-                return;
-              }
-              // Do not intercept keys if user is typing inside an eval TextField!
-              final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
-              if (focusedWidget is EditableText) {
-                if (event.logicalKey == LogicalKeyboardKey.escape) {
-                  _focusNode.requestFocus();
-                }
-                return;
-              }
+            if (event is! KeyDownEvent && event is! KeyRepeatEvent) return;
 
-              if (event.logicalKey == LogicalKeyboardKey.keyD) {
+            if (_showDebugConsole) {
+              if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+                setState(() => _showDebugConsole = false);
+              }
+              return;
+            }
+
+            final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
+            if (focusedWidget is EditableText) {
+              if (event.logicalKey == LogicalKeyboardKey.escape) {
+                _focusNode.requestFocus();
+              }
+              return;
+            }
+
+            final isCtrl = HardwareKeyboard.instance.isControlPressed;
+
+            if (event is KeyDownEvent) {
+              if (event.logicalKey == LogicalKeyboardKey.f12 ||
+                  (isCtrl && event.logicalKey == LogicalKeyboardKey.keyD) ||
+                  (_engineMode == 'canvas' && event.logicalKey == LogicalKeyboardKey.keyD)) {
                 setState(() => _showDebugConsole = true);
                 return;
               }
-              if (event.logicalKey == LogicalKeyboardKey.keyR) {
+              if ((isCtrl && event.logicalKey == LogicalKeyboardKey.keyR) ||
+                  (_engineMode == 'canvas' && event.logicalKey == LogicalKeyboardKey.keyR)) {
                 _loadExternalJsonTheme();
                 return;
               }
+            }
 
-              if (_engineMode == 'canvas') {
-                if (_mathCurve == 'vertical') {
-                  if (event.logicalKey == LogicalKeyboardKey.arrowUp) _rotate(-1);
-                  if (event.logicalKey == LogicalKeyboardKey.arrowDown) _rotate(1);
-                } else {
-                  if (event.logicalKey == LogicalKeyboardKey.arrowLeft) _rotate(-1);
-                  if (event.logicalKey == LogicalKeyboardKey.arrowRight) _rotate(1);
+            if (_engineMode == 'eval') {
+              if (event.logicalKey == LogicalKeyboardKey.escape) {
+                setState(() => _evalSearchQuery = '');
+              } else if (event.logicalKey == LogicalKeyboardKey.backspace) {
+                if (_evalSearchQuery.isNotEmpty) {
+                  setState(() => _evalSearchQuery = _evalSearchQuery.substring(0, _evalSearchQuery.length - 1));
                 }
-                if (event.logicalKey == LogicalKeyboardKey.enter ||
-                    event.logicalKey == LogicalKeyboardKey.select) {
-                  if (selectedApp != null) _launchApp(selectedApp);
-                }
+              } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                setState(() => _evalSelectedIndex = (_evalSelectedIndex - 1).clamp(0, 99));
+              } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                setState(() => _evalSelectedIndex = (_evalSelectedIndex + 1).clamp(0, 99));
+              } else if (!isCtrl &&
+                  !HardwareKeyboard.instance.isAltPressed &&
+                  event.character != null &&
+                  event.character!.isNotEmpty &&
+                  event.character!.codeUnitAt(0) >= 32) {
+                setState(() => _evalSearchQuery += event.character!);
+              }
+              return;
+            }
+
+            if (_engineMode == 'canvas') {
+              if (_mathCurve == 'vertical') {
+                if (event.logicalKey == LogicalKeyboardKey.arrowUp) _rotate(-1);
+                if (event.logicalKey == LogicalKeyboardKey.arrowDown) _rotate(1);
+              } else {
+                if (event.logicalKey == LogicalKeyboardKey.arrowLeft) _rotate(-1);
+                if (event.logicalKey == LogicalKeyboardKey.arrowRight) _rotate(1);
+              }
+              if (event is KeyDownEvent &&
+                  (event.logicalKey == LogicalKeyboardKey.enter ||
+                      event.logicalKey == LogicalKeyboardKey.select)) {
+                if (selectedApp != null) _launchApp(selectedApp);
               }
             }
           },
@@ -606,6 +683,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   child: CastidoEvalCanvas(
                     scriptCode: _evalScript,
                     accentColor: _accentColor,
+                    searchQuery: _evalSearchQuery,
+                    selectedIndex: _evalSelectedIndex,
+                    onSearchChanged: (q) => setState(() => _evalSearchQuery = q),
+                    onSelectedIndexChanged: (idx) => setState(() => _evalSelectedIndex = idx),
                     onBridgeTrigger: (action, payload) {
                       _handleOverlayAction({'action': action, 'command': payload});
                     },
@@ -695,7 +776,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   ),
               ],
 
-              // Protected AS-INVENTIONS Vault HUD (Always Immutable Top Layer!)
+              // Protected AS-INVENTIONS Vault HUD
               _buildProtectedLogoHud(size),
 
               // Hidden Developer Console Overlay
@@ -709,9 +790,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   onClose: () => setState(() => _showDebugConsole = false),
                   onReload: () => _loadExternalJsonTheme(),
                   onSelectPreset: (file) async {
-                    final f = File('themes/$file');
+                    final f = File(resolveCastidoPath('themes/$file'));
                     if (await f.exists()) {
-                      await File('theme.json').writeAsString(await f.readAsString());
+                      await File(resolveCastidoPath('theme.json')).writeAsString(await f.readAsString());
                       setState(() => _manualWallpaperPath = '');
                       await _loadExternalJsonTheme();
                     }
@@ -722,8 +803,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                       _manualWallpaperPath = '';
                       _bgImageUrl = '';
                     });
-                    if (File('cached_wallpaper.jpg').existsSync()) {
-                      File('cached_wallpaper.jpg').deleteSync();
+                    final wpFile = File(resolveCastidoPath('cached_wallpaper.jpg'));
+                    if (wpFile.existsSync()) {
+                      wpFile.deleteSync();
                     }
                     _notify("Wallpaper Cleared!");
                   },
@@ -837,5 +919,104 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         ),
       ),
     );
+  }
+}
+
+class _MathExprParser {
+  final String _s;
+  final Map<String, double> _vars;
+  int _pos = 0;
+
+  _MathExprParser(this._s, this._vars);
+
+  double parse() => _parseExpr();
+
+  void _skipWs() {
+    while (_pos < _s.length && _s[_pos].trim().isEmpty) {
+      _pos++;
+    }
+  }
+
+  double _parseExpr() {
+    double left = _parseTerm();
+    while (true) {
+      _skipWs();
+      if (_pos < _s.length && _s[_pos] == '+') {
+        _pos++;
+        left += _parseTerm();
+      } else if (_pos < _s.length && _s[_pos] == '-') {
+        _pos++;
+        left -= _parseTerm();
+      } else {
+        break;
+      }
+    }
+    return left;
+  }
+
+  double _parseTerm() {
+    double left = _parseFactor();
+    while (true) {
+      _skipWs();
+      if (_pos < _s.length && _s[_pos] == '*') {
+        _pos++;
+        left *= _parseFactor();
+      } else if (_pos < _s.length && _s[_pos] == '/') {
+        _pos++;
+        final right = _parseFactor();
+        left = right == 0 ? 0.0 : left / right;
+      } else {
+        break;
+      }
+    }
+    return left;
+  }
+
+  double _parseFactor() {
+    _skipWs();
+    if (_pos < _s.length && _s[_pos] == '-') {
+      _pos++;
+      return -_parseFactor();
+    }
+    if (_pos < _s.length && _s[_pos] == '+') {
+      _pos++;
+      return _parseFactor();
+    }
+    if (_pos < _s.length && _s[_pos] == '(') {
+      _pos++;
+      final val = _parseExpr();
+      _skipWs();
+      if (_pos < _s.length && _s[_pos] == ')') _pos++;
+      return val;
+    }
+    if (_pos < _s.length && RegExp(r'[a-zA-Z_]').hasMatch(_s[_pos])) {
+      final start = _pos;
+      while (_pos < _s.length && RegExp(r'[a-zA-Z0-9_]').hasMatch(_s[_pos])) {
+        _pos++;
+      }
+      final ident = _s.substring(start, _pos);
+      _skipWs();
+      if (_pos < _s.length && _s[_pos] == '(') {
+        _pos++;
+        final arg = _parseExpr();
+        _skipWs();
+        if (_pos < _s.length && _s[_pos] == ')') _pos++;
+        switch (ident) {
+          case 'sin': return math.sin(arg);
+          case 'cos': return math.cos(arg);
+          case 'tan': return math.tan(arg);
+          case 'sqrt': return arg >= 0 ? math.sqrt(arg) : 0.0;
+          case 'abs': return arg.abs();
+          default: return 0.0;
+        }
+      }
+      return _vars[ident] ?? 0.0;
+    }
+    final start = _pos;
+    while (_pos < _s.length && RegExp(r'[0-9.]').hasMatch(_s[_pos])) {
+      _pos++;
+    }
+    if (start == _pos) return 0.0;
+    return double.tryParse(_s.substring(start, _pos)) ?? 0.0;
   }
 }

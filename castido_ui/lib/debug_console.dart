@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'app_paths.dart';
 
 class CastidoDebugConsole extends StatefulWidget {
   final String serverIp;
@@ -44,7 +45,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   }
 
   void _scanPresets() {
-    final dir = Directory('themes');
+    final dir = Directory(resolveCastidoPath('themes'));
     if (dir.existsSync()) {
       setState(() {
         _presets = dir
@@ -294,10 +295,10 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   spacing: 10,
                   runSpacing: 10,
                   children: [
-                    _toolButton(Icons.folder_open_rounded, 'File Manager', () => widget.onRunSystemTool('xdg-open .')),
+                    _toolButton(Icons.folder_open_rounded, 'File Manager', () => widget.onRunSystemTool('xdg-open "${getCastidoBaseDir()}"')),
                     _toolButton(Icons.terminal_rounded, 'Terminal', () => widget.onRunSystemTool('x-terminal-emulator || xfce4-terminal || gnome-terminal')),
                     _toolButton(Icons.wifi_rounded, 'Network / Wi-Fi', () => widget.onRunSystemTool('nm-connection-editor || x-terminal-emulator -e nmtui')),
-                    _toolButton(Icons.edit_note_rounded, 'Edit theme.json', () => widget.onRunSystemTool('xdg-open theme.json')),
+                    _toolButton(Icons.edit_note_rounded, 'Edit theme.json', () => widget.onRunSystemTool('xdg-open "${resolveCastidoPath("theme.json")}"')),
                   ],
                 ),
                 const SizedBox(height: 14),

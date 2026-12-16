@@ -8,6 +8,10 @@ import 'security_guard.dart';
 class CastidoEvalCanvas extends StatefulWidget {
   final String scriptCode;
   final Color accentColor;
+  final String searchQuery;
+  final int selectedIndex;
+  final ValueChanged<String>? onSearchChanged;
+  final ValueChanged<int>? onSelectedIndexChanged;
   final void Function(String action, String payload) onBridgeTrigger;
   final void Function(String errorMsg) onEvalError;
 
@@ -15,6 +19,10 @@ class CastidoEvalCanvas extends StatefulWidget {
     super.key,
     required this.scriptCode,
     required this.accentColor,
+    this.searchQuery = '',
+    this.selectedIndex = 0,
+    this.onSearchChanged,
+    this.onSelectedIndexChanged,
     required this.onBridgeTrigger,
     required this.onEvalError,
   });
@@ -28,8 +36,6 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
   String? _error;
   Timer? _frameTimer;
   double _t = 0.0;
-  String _searchQuery = '';
-  int _selectedIndex = 0;
 
   @override
   void initState() {
@@ -50,6 +56,12 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
     _runtime = null;
     _error = null;
 
+    if (widget.scriptCode.trim().isEmpty) {
+      setState(() => _error = 'Eval Error: No script or scriptFile content loaded.');
+      widget.onEvalError(_error!);
+      return;
+    }
+
     final report = CastidoSecurityGuard.scanScript(widget.scriptCode);
     if (!report.isSafe) {
       setState(() {
@@ -62,7 +74,6 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
     try {
       final compiler = Compiler();
       compiler.addPlugin(flutterEvalPlugin);
-      
 
       final program = compiler.compile({
         'castido_theme': {
@@ -78,14 +89,15 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
         _t = 0.0;
       });
 
-      if (widget.scriptCode.contains('t')) {
+      if (RegExp(r'\bt\b').hasMatch(widget.scriptCode)) {
         _frameTimer = Timer.periodic(const Duration(milliseconds: 33), (_) {
           if (mounted) {
             setState(() => _t += 0.033);
           }
         });
       }
-    } catch (e) {
+    } catch (e, stack) {
+      debugPrint('❌ EVAL COMPILE EXCEPTION: $e\n$stack');
       setState(() => _error = 'Eval Compile Error: $e');
       widget.onEvalError(_error!);
     }
@@ -135,27 +147,27 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
         'buildUI',
         arguments: {
           't': _t,
-          'query': _searchQuery,
-          'selectedIdx': _selectedIndex,
-          'castidoTrigger': (String action, String payload) {
+          'query': widget.searchQuery,
+          'selectedIdx': widget.selectedIndex,
+          'trigger': (dynamic actionObj, dynamic payloadObj) {
+            final action = actionObj?.toString() ?? '';
+            final payload = payloadObj?.toString() ?? '';
             if (action == 'search') {
-              Future.microtask(() {
-                if (mounted) setState(() => _searchQuery = payload);
-              });
+              Future.microtask(() => widget.onSearchChanged?.call(payload));
             } else if (action == 'select_idx') {
               final idx = int.tryParse(payload) ?? 0;
-              Future.microtask(() {
-                if (mounted) setState(() => _selectedIndex = idx);
-              });
+              Future.microtask(() => widget.onSelectedIndexChanged?.call(idx));
             } else {
-              widget.onBridgeTrigger(action, payload);
+              Future.microtask(() => widget.onBridgeTrigger(action, payload));
             }
           },
         },
       );
 
-      return result as Widget;
-    } catch (e) {
+      if (result is Widget) return result;
+      return (result as dynamic).$value as Widget;
+    } catch (e, stack) {
+      debugPrint('❌ EVAL RUNTIME EXCEPTION: $e\n$stack');
       return Center(
         child: Text(
           'Eval Runtime Error: $e',

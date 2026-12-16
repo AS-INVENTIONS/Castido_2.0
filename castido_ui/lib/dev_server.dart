@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'app_paths.dart';
 
 class CastidoDevServer {
   HttpServer? _server;
@@ -76,7 +77,7 @@ class CastidoDevServer {
         }));
       } else if (req.method == 'GET' && path == '/api/themes') {
         res.headers.contentType = ContentType.json;
-        final dir = Directory('themes');
+        final dir = Directory(resolveCastidoPath('themes'));
         List<String> files = [];
         if (await dir.exists()) {
           files = dir
@@ -123,7 +124,7 @@ class CastidoDevServer {
         res.write(jsonEncode({'ok': true}));
       } else if (req.method == 'GET' && (path == '/' || path == '/index.html')) {
         // Serve External Editable Guest Web Portal (No Flutter Recompile Needed!)
-        final htmlFile = File('web_portal/index.html');
+        final htmlFile = File(resolveCastidoPath('web_portal/index.html'));
         if (await htmlFile.exists()) {
           res.headers.contentType = ContentType.html;
           res.write(await htmlFile.readAsString());
