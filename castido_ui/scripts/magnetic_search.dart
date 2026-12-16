@@ -13,6 +13,7 @@ Widget buildUI(double t, String query, int selectedIdx, dynamic trigger) {
     Color(0xFFFFB703),
   ];
   final q = query.trim().toLowerCase();
+  final bool cursorOn = ((t * 2).toInt() % 2) == 0;
 
   final List<Widget> appWidgets = [];
   for (int i = 0; i < names.length; i++) {
@@ -73,23 +74,28 @@ Widget buildUI(double t, String query, int selectedIdx, dynamic trigger) {
       Positioned(
         left: 340,
         top: 60,
-        child: Container(
-          width: 440,
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: Color(0xFF0F172A),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Color(0xFF00F5D4), width: 1.5),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.search_rounded, color: Color(0xFF00F5D4)),
-              SizedBox(width: 12),
-              Text(
-                q.isEmpty ? 'Search active (Type letters)...' : 'Query: $q',
-                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-            ],
+        child: GestureDetector(
+          onTap: () => trigger('focus_search', ''),
+          child: Container(
+            width: 440,
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: Color(0xFF0F172A),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Color(0xFF00F5D4), width: 1.5),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.search_rounded, color: Color(0xFF00F5D4)),
+                SizedBox(width: 12),
+                Text(
+                  q.isEmpty
+                      ? 'Click & Type to Search${cursorOn ? "|" : " "}'
+                      : 'Query: $q${cursorOn ? "|" : " "}',
+                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
           ),
         ),
       ),

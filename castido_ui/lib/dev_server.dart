@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'app_paths.dart';
 import 'castido_logger.dart';
+import 'security_guard.dart';
 
 class CastidoDevServer {
   HttpServer? _server;
@@ -91,6 +92,29 @@ class CastidoDevServer {
             ..sort();
         }
         res.write(jsonEncode({'presets': files}));
+      } else if (req.method == 'POST' && path == '/api/script') {
+        final body = await utf8.decoder.bind(req).join();
+        final data = jsonDecode(body);
+        final fileName = (data['file'] ?? '').toString().trim();
+        final code = (data['code'] ?? '').toString();
+        res.headers.contentType = ContentType.json;
+        if (!RegExp(r'^[a-zA-Z0-9_\-]+\.dart$').hasMatch(fileName)) {
+          res.statusCode = HttpStatus.badRequest;
+          res.write(jsonEncode({'ok': false, 'error': 'Invalid script filename (use name.dart)'}));
+        } else {
+          final report = CastidoSecurityGuard.scanScript(code);
+          if (!report.isSafe) {
+            res.statusCode = HttpStatus.forbidden;
+            res.write(jsonEncode({'ok': false, 'error': report.violations.join('; ')}));
+          } else {
+            final dir = Directory(resolveCastidoPath('scripts'));
+            if (!await dir.exists()) await dir.create(recursive: true);
+            await File(resolveCastidoPath('scripts/$fileName')).writeAsString(code);
+            CastidoLogger.success('Script saved via API: scripts/$fileName');
+            if (data['reload'] == true) onAction('reload', null);
+            res.write(jsonEncode({'ok': true, 'path': 'scripts/$fileName'}));
+          }
+        }
       } else if (req.method == 'POST' && path == '/api/theme') {
         final body = await utf8.decoder.bind(req).join();
         final err = await onApplyThemeJson(body);

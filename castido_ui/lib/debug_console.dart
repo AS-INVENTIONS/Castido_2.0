@@ -24,6 +24,7 @@ class CastidoDebugConsole extends StatefulWidget {
   final Future<void> Function() onClearWallpaper;
   final VoidCallback onToggleLiveLogs;
   final void Function(String cmd) onRunSystemTool;
+  final void Function(String action) onSystemAction;
 
   const CastidoDebugConsole({
     super.key,
@@ -46,6 +47,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.onClearWallpaper,
     required this.onToggleLiveLogs,
     required this.onRunSystemTool,
+    required this.onSystemAction,
   });
 
   @override
@@ -636,6 +638,34 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   ],
                 ),
                 const SizedBox(height: 20),
+
+                const Text(
+                  'TV AUDIO & POWER (OS CONTROLS)',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _toolButton(Icons.volume_down_rounded, 'Vol -', () => widget.onSystemAction('vol_down')),
+                    _toolButton(Icons.volume_off_rounded, 'Mute', () => widget.onSystemAction('vol_mute')),
+                    _toolButton(Icons.volume_up_rounded, 'Vol +', () => widget.onSystemAction('vol_up')),
+                    _toolButton(Icons.restart_alt_rounded, 'Reboot', () => widget.onSystemAction('reboot')),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.redAccent.withOpacity(0.18),
+                        foregroundColor: Colors.redAccent,
+                        side: const BorderSide(color: Colors.redAccent),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      ),
+                      onPressed: () => widget.onSystemAction('power_off'),
+                      icon: const Icon(Icons.power_settings_new_rounded, size: 18),
+                      label: const Text('Power Off'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
 
                 const Text(
                   'HIDDEN SYSTEM TOOLS (Admin Only)',

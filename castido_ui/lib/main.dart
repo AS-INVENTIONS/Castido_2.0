@@ -254,8 +254,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           if (data['logo'] != null) {
             _logoAnchor = data['logo']['anchor'] ?? _logoAnchor;
             _logoTint = data['logo']['tint'] ?? _logoTint;
-            double op = (data['logo']['opacity'] as num?)?.toDouble() ?? 0.95;
-            _logoOpacity = op.clamp(0.20, 1.0);
+            double op = (data['logo']['opacity'] as num?)?.toDouble() ?? 0.92;
+            _logoOpacity = op.clamp(0.80, 1.0);
           }
 
           if (data['appsDeck'] != null) {
@@ -350,6 +350,31 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       _loadExternalJsonTheme();
     } else if (action == 'debug') {
       setState(() => _showDebugConsole = !_showDebugConsole);
+      if (!_showDebugConsole) _focusNode.requestFocus();
+    } else if (action == 'focus_search') {
+      _focusNode.requestFocus();
+      _notify("Search Active — Type on Keyboard!");
+      return;
+    } else if (action == 'vol_up') {
+      _safeRunShell('pactl set-sink-volume @DEFAULT_SINK@ +5% || amixer -D pulse sset Master 5%+');
+      _notify("Volume +5%");
+      return;
+    } else if (action == 'vol_down') {
+      _safeRunShell('pactl set-sink-volume @DEFAULT_SINK@ -5% || amixer -D pulse sset Master 5%-');
+      _notify("Volume -5%");
+      return;
+    } else if (action == 'vol_mute') {
+      _safeRunShell('pactl set-sink-mute @DEFAULT_SINK@ toggle || amixer -D pulse sset Master toggle');
+      _notify("Mute Toggled");
+      return;
+    } else if (action == 'reboot') {
+      _safeRunShell('systemctl reboot || reboot');
+      _notify("Rebooting Castido OS...");
+      return;
+    } else if (action == 'power_off') {
+      _safeRunShell('systemctl poweroff || poweroff');
+      _notify("Shutting Down Castido OS...");
+      return;
     } else if (action == 'launch_cmd') {
       if (cmd != null && cmd.toString().trim().isNotEmpty) {
         _safeRunShell(cmd.toString());
@@ -682,6 +707,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
             if (_showDebugConsole) {
               if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
                 setState(() => _showDebugConsole = false);
+                _focusNode.requestFocus();
               }
               return;
             }
@@ -880,7 +906,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   wallpaperAlignY: _wallpaperAlignY,
                   wallpaperZoom: _wallpaperZoom,
                   showLiveLogs: _showLiveLogs,
-                  onClose: () => setState(() => _showDebugConsole = false),
+                  onClose: () {
+                    setState(() => _showDebugConsole = false);
+                    _focusNode.requestFocus();
+                  },
                   onReload: () => _loadExternalJsonTheme(),
                   onSelectPreset: (file) async {
                     final f = File(resolveCastidoPath('themes/$file'));
@@ -889,6 +918,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                       setState(() => _manualWallpaperPath = '');
                       await _saveWallpaperConfig();
                       await _loadExternalJsonTheme();
+                      setState(() => _showDebugConsole = false);
+                      _focusNode.requestFocus();
                     }
                   },
                   onSetWallpaperUrl: (url) => _applyWallpaperFromInput(url),
@@ -918,6 +949,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                     }
                     _notify("Wallpaper Cleared!");
                   },
+                  onSystemAction: (act) => _handleOverlayAction({'action': act}),
                   onToggleLiveLogs: () => setState(() {
                     _showDebugConsole = false;
                     _showLiveLogs = true;
@@ -954,9 +986,33 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       errorBuilder: (c, e, s) => const Icon(Icons.bolt_rounded, color: Colors.cyanAccent),
     );
 
+    // Silent Contrast Guard: blends naturally without distracting boxes/glows,
+    // but nudges color away if a theme tries to hide the logo against the same bg color.
+    final Color refBg = _gradientColors.isNotEmpty ? _gradientColors.first : _bgColor;
+    final bool bgIsBright = refBg.computeLuminance() > 0.52;
+    final double colorDiff =
+        ((_accentColor.red - refBg.red).abs() +
+         (_accentColor.green - refBg.green).abs() +
+         (_accentColor.blue - refBg.blue).abs()) / 765.0;
+
+    final Color safeAccent = colorDiff < 0.22
+        ? (bgIsBright ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0))
+        : _accentColor;
+    final Color safeTitleColor = bgIsBright ? const Color(0xFF0F172A) : Colors.white;
+    final List<Shadow> softShadow = [
+      Shadow(
+        color: bgIsBright ? Colors.white.withOpacity(0.55) : Colors.black.withOpacity(0.45),
+        blurRadius: 8,
+        offset: const Offset(0, 1),
+      ),
+    ];
+
     if (_logoTint == 'auto') {
       logoImage = ColorFiltered(
-        colorFilter: ColorFilter.mode(_accentColor, BlendMode.modulate),
+        colorFilter: ColorFilter.mode(
+          colorDiff < 0.22 ? safeTitleColor : _accentColor,
+          BlendMode.srcIn,
+        ),
         child: logoImage,
       );
     }
@@ -981,7 +1037,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           }
         },
         child: Opacity(
-          opacity: _logoOpacity,
+          opacity: _logoOpacity.clamp(0.80, 1.0),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -993,25 +1049,24 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                 children: [
                   Row(
                     children: [
-                      const Text(
+                      Text(
                         'CASTIDO',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: safeTitleColor,
                           fontWeight: FontWeight.w900,
                           letterSpacing: 2.5,
                           fontSize: 18,
+                          shadows: softShadow,
                         ),
                       ),
                       const SizedBox(width: 5),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: _accentColor.withOpacity(0.25),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          '2.0',
-                          style: TextStyle(color: _accentColor, fontWeight: FontWeight.bold, fontSize: 10),
+                      Text(
+                        '2.0',
+                        style: TextStyle(
+                          color: safeAccent,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                          shadows: softShadow,
                         ),
                       ),
                     ],
@@ -1019,10 +1074,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   Text(
                     'BY AS-INVENTIONS',
                     style: TextStyle(
-                      color: _accentColor.withOpacity(0.8),
+                      color: safeAccent.withOpacity(0.85),
                       letterSpacing: 1.8,
                       fontSize: 8.5,
                       fontWeight: FontWeight.w700,
+                      shadows: softShadow,
                     ),
                   ),
                 ],
