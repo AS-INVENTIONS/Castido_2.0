@@ -355,17 +355,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       _focusNode.requestFocus();
       _notify("Search Active — Type on Keyboard!");
       return;
-    } else if (action == 'vol_up') {
-      _safeRunShell('pactl set-sink-volume @DEFAULT_SINK@ +5% || amixer -D pulse sset Master 5%+');
-      _notify("Volume +5%");
-      return;
-    } else if (action == 'vol_down') {
-      _safeRunShell('pactl set-sink-volume @DEFAULT_SINK@ -5% || amixer -D pulse sset Master 5%-');
-      _notify("Volume -5%");
-      return;
-    } else if (action == 'vol_mute') {
-      _safeRunShell('pactl set-sink-mute @DEFAULT_SINK@ toggle || amixer -D pulse sset Master toggle');
-      _notify("Mute Toggled");
+    } else if (action == 'vol_up' || action == 'vol_down' || action == 'vol_mute') {
+      _handleVolumeAction(action!);
       return;
     } else if (action == 'reboot') {
       _safeRunShell('systemctl reboot || reboot');
@@ -486,6 +477,43 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     );
   }
 
+  Future<void> _handleVolumeAction(String action) async {
+    String script;
+    if (action == 'vol_up') {
+      script =
+          "cur=\$(pactl get-sink-volume @DEFAULT_SINK@ | grep -oE '[0-9]+%' | head -n1 | tr -d '%'); "
+          "if [ -n \"\$cur\" ]; then nxt=\$((cur + 5)); [ \"\$nxt\" -gt 120 ] && nxt=120; pactl set-sink-volume @DEFAULT_SINK@ \"\${nxt}%\"; fi; "
+          "pactl get-sink-volume @DEFAULT_SINK@ | grep -oE '[0-9]+%' | head -n1";
+    } else if (action == 'vol_down') {
+      script =
+          "pactl set-sink-volume @DEFAULT_SINK@ -5% && "
+          "pactl get-sink-volume @DEFAULT_SINK@ | grep -oE '[0-9]+%' | head -n1";
+    } else {
+      script =
+          "pactl set-sink-mute @DEFAULT_SINK@ toggle && "
+          "pactl get-sink-mute @DEFAULT_SINK@";
+    }
+
+    try {
+      final res = await Process.run('bash', ['-c', script]);
+      final out = res.stdout.toString().trim();
+      if (res.exitCode == 0 && out.isNotEmpty) {
+        if (out.contains('yes')) {
+          _notify("🔇 Audio Muted");
+        } else if (out.contains('no')) {
+          _notify("🔊 Audio Unmuted");
+        } else {
+          _notify("🔊 Volume: $out");
+        }
+      } else {
+        CastidoLogger.warn("Audio command failed: ${res.stderr}");
+        _notify("Audio device unavailable");
+      }
+    } catch (e) {
+      CastidoLogger.error("Audio error: $e");
+    }
+  }
+
   void _notify(String msg) {
     CastidoLogger.info(msg);
     if (!mounted) return;
@@ -587,6 +615,35 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         final double h = (overlay['height'] as num?)?.toDouble() ?? 3.0;
         final Color col = _parseColor(overlay['color'], fallback: Colors.white70);
         childWidget = Container(width: w, height: h, color: col);
+        break;
+
+      case 'image':
+        final String src = (overlay['source'] ?? overlay['image'] ?? overlay['url'] ?? '').toString();
+        final double w = _parseCoordinate(overlay['width'] ?? '260', size.width);
+        final double h = _parseCoordinate(overlay['height'] ?? '150', size.height);
+        final double op = ((overlay['opacity'] as num?)?.toDouble() ?? 0.90).clamp(0.0, 1.0);
+        final double rad = (overlay['radius'] as num?)?.toDouble() ?? 16.0;
+        final String fitStr = (overlay['fit'] ?? 'cover').toString();
+        final BoxFit imgFit = fitStr == 'contain'
+            ? BoxFit.contain
+            : (fitStr == 'fill' ? BoxFit.fill : BoxFit.cover);
+
+        Widget img;
+        if (src.startsWith('http')) {
+          img = Image.network(src, width: w, height: h, fit: imgFit, errorBuilder: (_, __, ___) => const SizedBox.shrink());
+        } else {
+          final resolved = resolveCastidoPath(src);
+          img = File(resolved).existsSync()
+              ? Image.file(File(resolved), width: w, height: h, fit: imgFit, errorBuilder: (_, __, ___) => const SizedBox.shrink())
+              : SizedBox(width: w, height: h);
+        }
+        childWidget = Opacity(
+          opacity: op,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(rad),
+            child: img,
+          ),
+        );
         break;
 
       case 'clock':
@@ -882,7 +939,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   ),
               ],
 
-              // Protected AS-INVENTIONS Vault HUD
+              // Protected AS-INVENTIONS Vault HUD (with soft invisible corner vignette)
+              _buildLogoVignette(),
               _buildProtectedLogoHud(size),
 
               // Default-Hidden Live Log Box Overlay
@@ -966,6 +1024,67 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     );
   }
 
+  Widget _buildLogoVignette() {
+    if (_logoAnchor == 'center') {
+      return Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        child: IgnorePointer(
+          child: Container(
+            height: 150,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.black.withOpacity(0.42), Colors.transparent],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    double? left, right, top, bottom;
+    Alignment centerAlign;
+    switch (_logoAnchor) {
+      case 'top-right':
+        right = 0; top = 0; centerAlign = Alignment.topRight; break;
+      case 'bottom-left':
+        left = 0; bottom = 0; centerAlign = Alignment.bottomLeft; break;
+      case 'bottom-right':
+        right = 0; bottom = 0; centerAlign = Alignment.bottomRight; break;
+      case 'top-left':
+      default:
+        left = 0; top = 0; centerAlign = Alignment.topLeft; break;
+    }
+
+    return Positioned(
+      left: left,
+      right: right,
+      top: top,
+      bottom: bottom,
+      child: IgnorePointer(
+        child: Container(
+          width: 300,
+          height: 300,
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: centerAlign,
+              radius: 0.90,
+              colors: [
+                Colors.black.withOpacity(0.42),
+                Colors.black.withOpacity(0.16),
+                Colors.transparent,
+              ],
+              stops: const [0.0, 0.45, 1.0],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildProtectedLogoHud(Size size) {
     double? left, right, top, bottom;
 
@@ -998,11 +1117,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     final Color safeAccent = colorDiff < 0.22
         ? (bgIsBright ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0))
         : _accentColor;
-    final Color safeTitleColor = bgIsBright ? const Color(0xFF0F172A) : Colors.white;
+    const Color safeTitleColor = Colors.white;
     final List<Shadow> softShadow = [
       Shadow(
-        color: bgIsBright ? Colors.white.withOpacity(0.55) : Colors.black.withOpacity(0.45),
-        blurRadius: 8,
+        color: Colors.black.withOpacity(0.55),
+        blurRadius: 10,
         offset: const Offset(0, 1),
       ),
     ];
@@ -1010,8 +1129,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     if (_logoTint == 'auto') {
       logoImage = ColorFiltered(
         colorFilter: ColorFilter.mode(
-          colorDiff < 0.22 ? safeTitleColor : _accentColor,
-          BlendMode.srcIn,
+          colorDiff < 0.22 ? Colors.white : _accentColor,
+          colorDiff < 0.22 ? BlendMode.srcIn : BlendMode.modulate,
         ),
         child: logoImage,
       );

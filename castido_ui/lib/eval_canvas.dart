@@ -32,15 +32,17 @@ class CastidoEvalCanvas extends StatefulWidget {
   State<CastidoEvalCanvas> createState() => _CastidoEvalCanvasState();
 }
 
-class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
+class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> with WidgetsBindingObserver {
   Runtime? _runtime;
   String? _error;
   Timer? _frameTimer;
   double _t = 0.0;
+  bool _isHidden = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _compileScript();
   }
 
@@ -94,7 +96,7 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
 
       if (RegExp(r'\bt\b').hasMatch(widget.scriptCode)) {
         _frameTimer = Timer.periodic(const Duration(milliseconds: 33), (_) {
-          if (mounted) {
+          if (mounted && !_isHidden) {
             setState(() => _t += 0.033);
           }
         });
@@ -108,7 +110,17 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final hidden = (state == AppLifecycleState.hidden || state == AppLifecycleState.paused);
+    if (hidden != _isHidden) {
+      _isHidden = hidden;
+      CastidoLogger.info(hidden ? 'Eval Canvas: Auto-paused (Hidden)' : 'Eval Canvas: Resumed');
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _frameTimer?.cancel();
     super.dispose();
   }
