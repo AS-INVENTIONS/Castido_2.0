@@ -19,6 +19,7 @@ import 'audio_engine.dart';
 import 'theme_vault.dart';
 import 'theme_installer.dart';
 import 'guest_manager.dart';
+import 'relay_client.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 void main() {
@@ -57,6 +58,7 @@ class CastidoHomeScreen extends StatefulWidget {
 class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindingObserver {
   String _adminToken = "";
   late final CastidoGuestManager _guestManager;
+  late final CastidoRelayClient _relayClient;
   bool _showGuestQrPopup = false;
   String _consoleInitialTab = "console";
   late Timer _clockTimer;
@@ -148,7 +150,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     super.initState();
     _adminToken = _loadOrCreateAdminToken();
     _guestManager = CastidoGuestManager();
-    _guestManager.init().then((_) { if (mounted) setState(() {}); });
+    _relayClient = CastidoRelayClient(guestManager: _guestManager, localPort: 2026);
+    _guestManager.init().then((_) {
+      _relayClient.sync();
+      if (mounted) setState(() {});
+    });
     WidgetsBinding.instance.addObserver(this);
     _audioEngine = CastidoAudioEngine();
     _loadActiveThemeMeta();
@@ -591,6 +597,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _previewCaptureTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _audioEngine.dispose();
+    _relayClient.dispose();
     _devServer.stop();
     _focusNode.dispose();
     super.dispose();
@@ -870,7 +877,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
   Widget _buildGuestQrTvOverlay() {
     final cfg = _guestManager.config;
-    final remoteUrl = _guestManager.buildGuestRemoteUrl(_devServer.localIp, _devServer.port);
+    final bool relayOnline = cfg.relayEnabled && _relayClient.isConnected && _guestManager.buildRelayGuestUrl().isNotEmpty;
+    final remoteUrl = relayOnline
+        ? _guestManager.buildRelayGuestUrl()
+        : _guestManager.buildGuestRemoteUrl(_devServer.localIp, _devServer.port);
     final wifiQr = _guestManager.buildWifiQrPayload();
 
     return Container(
@@ -919,7 +929,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                   ],
                   Column(
                     children: [
-                      Text(wifiQr.isNotEmpty ? '2. OPEN REMOTE' : 'SCAN TO CONTROL TV', style: TextStyle(color: _accentColor, fontSize: 11, fontWeight: FontWeight.bold)),
+                      Text(relayOnline ? 'SCAN WITH 4G/5G OR WI-FI' : (wifiQr.isNotEmpty ? '2. OPEN REMOTE' : 'SCAN TO CONTROL TV'), style: TextStyle(color: _accentColor, fontSize: 11, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(14),
@@ -1573,6 +1583,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 CastidoDebugConsole(
                   adminToken: _adminToken,
                   guestManager: _guestManager,
+                  relayStatus: _relayClient.status,
                   initialTab: _consoleInitialTab,
                   onInstallThemeZip: (zipPath) async {
                     final res = await CastidoThemeInstaller.installFromZipFile(zipPath);
@@ -1676,7 +1687,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                     _showDebugConsole = false;
                     _showLiveLogs = true;
                   }),
-                  onGuestChanged: () => setState(() {}),
+                  onGuestChanged: () {
+                    _relayClient.reconnect();
+                    setState(() {});
+                  },
                   onShowGuestQrOnTv: () {
                     setState(() {
                       _showDebugConsole = false;

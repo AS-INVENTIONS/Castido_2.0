@@ -13,6 +13,7 @@ class CastidoDebugConsole extends StatefulWidget {
   final int serverPort;
   final String adminToken;
   final CastidoGuestManager guestManager;
+  final ValueNotifier<String> relayStatus;
   final String initialTab;
   final String activeThemeId;
   final String currentThemeName;
@@ -53,6 +54,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.serverPort,
     required this.adminToken,
     required this.guestManager,
+    required this.relayStatus,
     this.initialTab = 'console',
     required this.activeThemeId,
     required this.currentThemeName,
@@ -96,6 +98,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   final TextEditingController _wallpaperCtrl = TextEditingController();
   final TextEditingController _wifiSsidCtrl = TextEditingController();
   final TextEditingController _wifiPassCtrl = TextEditingController();
+  final TextEditingController _relayUrlCtrl = TextEditingController();
   final ScrollController _logScrollCtrl = ScrollController();
   List<CastidoThemeEntry> _themes = [];
   late String _activeTab;
@@ -110,6 +113,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     _wallpaperCtrl.text = widget.activeWallpaperPath;
     _wifiSsidCtrl.text = widget.guestManager.config.wifiSsid;
     _wifiPassCtrl.text = widget.guestManager.config.wifiPassword;
+    _relayUrlCtrl.text = widget.guestManager.config.relayUrl;
     _scanThemes();
   }
 
@@ -124,6 +128,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     _wallpaperCtrl.dispose();
     _wifiSsidCtrl.dispose();
     _wifiPassCtrl.dispose();
+    _relayUrlCtrl.dispose();
     _logScrollCtrl.dispose();
     super.dispose();
   }
@@ -749,7 +754,10 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
 
   Widget _buildGuestTab() {
     final cfg = widget.guestManager.config;
-    final remoteUrl = widget.guestManager.buildGuestRemoteUrl(widget.serverIp, widget.serverPort);
+    final relayActive = cfg.relayEnabled && widget.relayStatus.value == 'connected' && widget.guestManager.buildRelayGuestUrl().isNotEmpty;
+    final remoteUrl = relayActive
+        ? widget.guestManager.buildRelayGuestUrl()
+        : widget.guestManager.buildGuestRemoteUrl(widget.serverIp, widget.serverPort);
     final wifiQr = widget.guestManager.buildWifiQrPayload();
 
     return Column(
@@ -807,7 +815,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   child: Column(
                     children: [
                       Text(
-                        'GUEST REMOTE QR (SCAN TO CONTROL)',
+                        relayActive ? '4G/5G INTERNET GUEST QR (ANYWHERE)' : 'LOCAL GUEST REMOTE QR (SCAN TO CONTROL)',
                         style: TextStyle(color: widget.accentColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.0),
                       ),
                       const SizedBox(height: 10),
@@ -951,6 +959,83 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
           ),
           const SizedBox(height: 16),
         ],
+
+        const SizedBox(height: 16),
+        const Text(
+          '4G/5G INTERNET RELAY (CLOUDFLARE WORKER - 1-QR ANYWHERE)',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: ValueListenableBuilder<String>(
+            valueListenable: widget.relayStatus,
+            builder: (context, rState, _) {
+              final Color stCol = rState == 'connected'
+                  ? const Color(0xFF38EF7D)
+                  : (rState == 'connecting' ? Colors.amber : (rState == 'error' ? Colors.redAccent : Colors.white38));
+              final String stLabel = rState == 'connected'
+                  ? '4G/5G Relay Online'
+                  : (rState == 'connecting' ? 'Connecting to Relay...' : (rState == 'error' ? 'Relay Offline / Check URL' : 'Relay Off (Local Wi-Fi Only)'));
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: widget.accentColor,
+                    title: const Text('Enable Internet Guest Relay (4G/5G)', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                    subtitle: Text(stLabel, style: TextStyle(color: stCol, fontSize: 11)),
+                    value: cfg.relayEnabled,
+                    onChanged: (v) async {
+                      await widget.guestManager.updateRelayConfig(enabled: v, url: _relayUrlCtrl.text);
+                      setState(() {});
+                      widget.onGuestChanged();
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _relayUrlCtrl,
+                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                          decoration: const InputDecoration(
+                            labelText: 'Cloudflare Worker URL (https://castido-relay.xxx.workers.dev)',
+                            labelStyle: TextStyle(color: Colors.white54, fontSize: 11),
+                            isDense: true,
+                            filled: true,
+                            fillColor: Color(0xFF090F1D),
+                            border: OutlineInputBorder(borderSide: BorderSide.none),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: widget.accentColor,
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        ),
+                        onPressed: () async {
+                          await widget.guestManager.updateRelayConfig(url: _relayUrlCtrl.text);
+                          setState(() {});
+                          widget.onGuestChanged();
+                        },
+                        child: const Text('Connect', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
 
         const Text(
           'GUEST PERMISSIONS (ADMIN LOCKS SENSITIVE CONTROLS)',
