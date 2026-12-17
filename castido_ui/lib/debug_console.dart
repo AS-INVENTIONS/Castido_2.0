@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_paths.dart';
@@ -8,6 +9,7 @@ import 'theme_vault.dart';
 class CastidoDebugConsole extends StatefulWidget {
   final String serverIp;
   final int serverPort;
+  final String adminToken;
   final String activeThemeId;
   final String currentThemeName;
   final String? lastError;
@@ -27,6 +29,7 @@ class CastidoDebugConsole extends StatefulWidget {
   final VoidCallback onClose;
   final VoidCallback onReload;
   final Future<void> Function(CastidoThemeEntry entry) onActivateTheme;
+  final Future<String?> Function(String zipPath) onInstallThemeZip;
   final Future<void> Function(CastidoThemeEntry entry) onDeleteTheme;
   final Future<void> Function(String url) onSetWallpaperUrl;
   final Future<void> Function(String fit, double alignX, double alignY, double zoom) onUpdateWallpaperAdjust;
@@ -42,6 +45,7 @@ class CastidoDebugConsole extends StatefulWidget {
     super.key,
     required this.serverIp,
     required this.serverPort,
+    required this.adminToken,
     required this.activeThemeId,
     required this.currentThemeName,
     required this.lastError,
@@ -61,6 +65,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.onClose,
     required this.onReload,
     required this.onActivateTheme,
+    required this.onInstallThemeZip,
     required this.onDeleteTheme,
     required this.onSetWallpaperUrl,
     required this.onUpdateWallpaperAdjust,
@@ -81,8 +86,10 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   final TextEditingController _wallpaperCtrl = TextEditingController();
   final ScrollController _logScrollCtrl = ScrollController();
   List<CastidoThemeEntry> _themes = [];
-  String _activeTab = 'console'; // 'console' | 'ui_manager' | 'settings' | 'logs'
+  String _activeTab = 'console';
   bool _copied = false;
+  bool _showToken = false;
+  bool _installing = false;
 
   @override
   void initState() {
@@ -351,10 +358,51 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               'INSTALLED THEMES & PRESETS (${_themes.length})',
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
             ),
-            TextButton.icon(
-              onPressed: _scanThemes,
-              icon: Icon(Icons.refresh_rounded, size: 16, color: widget.accentColor),
-              label: Text('Refresh', style: TextStyle(color: widget.accentColor, fontSize: 12)),
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: _scanThemes,
+                  icon: Icon(Icons.refresh_rounded, size: 16, color: widget.accentColor),
+                  label: Text('Refresh', style: TextStyle(color: widget.accentColor, fontSize: 12)),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: widget.accentColor,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  ),
+                  onPressed: _installing
+                      ? null
+                      : () async {
+                          try {
+                            final result = await Process.run('zenity', [
+                              '--file-selection',
+                              '--title=Select Castido Theme Bundle (.zip)',
+                              '--file-filter=Castido Theme (*.zip *.castido) | *.zip *.castido',
+                            ]);
+                            if (result.exitCode == 0) {
+                              final zipPath = result.stdout.toString().trim();
+                              if (zipPath.isNotEmpty) {
+                                setState(() => _installing = true);
+                                final err = await widget.onInstallThemeZip(zipPath);
+                                if (mounted) {
+                                  setState(() => _installing = false);
+                                  _scanThemes();
+                                  if (err != null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(backgroundColor: const Color(0xFF3F0D0D), content: Text(err, style: const TextStyle(color: Colors.redAccent))),
+                                    );
+                                  }
+                                }
+                              }
+                            }
+                          } catch (_) {}
+                        },
+                  icon: Icon(_installing ? Icons.hourglass_top_rounded : Icons.archive_rounded, size: 16),
+                  label: Text(_installing ? 'Installing...' : '+ Install .zip', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                ),
+              ],
             ),
           ],
         ),
@@ -392,7 +440,6 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Preview area
                     Expanded(
                       child: ClipRRect(
                         borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
@@ -668,7 +715,6 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   );
                 }
 
-                // Default: toggle
                 final bool bVal = currentVal == true;
                 return SwitchListTile(
                   activeColor: widget.accentColor,
@@ -742,7 +788,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
         ),
         const SizedBox(height: 10),
         Container(
-          height: 310,
+          height: 360,
           width: double.infinity,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -822,6 +868,27 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                       fontWeight: FontWeight.bold,
                       color: widget.accentColor,
                     ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Text(
+                        _showToken ? 'Admin Token: ${widget.adminToken}' : 'Admin Token: ••••••••••••••••',
+                        style: const TextStyle(fontSize: 11, color: Colors.white54, fontFamily: 'monospace'),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () => setState(() => _showToken = !_showToken),
+                        child: Icon(_showToken ? Icons.visibility_off_rounded : Icons.visibility_rounded, size: 14, color: widget.accentColor),
+                      ),
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: () async {
+                          await Clipboard.setData(ClipboardData(text: widget.adminToken));
+                        },
+                        child: Icon(Icons.copy_rounded, size: 14, color: widget.accentColor),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1003,12 +1070,16 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
 
   @override
   Widget build(BuildContext context) {
+    final screen = MediaQuery.of(context).size;
+    final double boxWidth = math.min(820.0, screen.width * 0.92);
+    final double boxHeight = math.min(620.0, screen.height * 0.88);
+
     return Container(
       color: Colors.black.withOpacity(0.75),
       child: Center(
         child: Container(
-          width: 780,
-          constraints: const BoxConstraints(maxHeight: 650),
+          width: boxWidth,
+          height: boxHeight,
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
             color: const Color(0xFF0B1120),
@@ -1022,64 +1093,69 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               ),
             ],
           ),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.developer_mode_rounded, color: widget.accentColor, size: 28),
+                      const SizedBox(width: 10),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'CASTIDO 2.0 CONTROL CENTER',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.5,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            'Active Theme: ${widget.currentThemeName}',
+                            style: TextStyle(fontSize: 12, color: widget.accentColor),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  IconButton(
+                    onPressed: widget.onClose,
+                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Icon(Icons.developer_mode_rounded, color: widget.accentColor, size: 28),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'CASTIDO 2.0 CONTROL CENTER',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.5,
-                                color: Colors.white,
-                              ),
-                            ),
-                            Text(
-                              'Active Theme: ${widget.currentThemeName}',
-                              style: TextStyle(fontSize: 12, color: widget.accentColor),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      onPressed: widget.onClose,
-                      icon: const Icon(Icons.close_rounded, color: Colors.white70),
-                    ),
+                    _tabButton('console', Icons.dashboard_rounded, 'Console'),
+                    _tabButton('ui_manager', Icons.grid_view_rounded, 'UI Manager'),
+                    _tabButton('settings', Icons.tune_rounded, 'Theme Settings'),
+                    _tabButton('logs', Icons.terminal_rounded, 'Live Logs'),
                   ],
                 ),
-                const SizedBox(height: 14),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
+              ),
+              const Divider(color: Colors.white12, height: 24),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _tabButton('console', Icons.dashboard_rounded, 'Console'),
-                      _tabButton('ui_manager', Icons.grid_view_rounded, 'UI Manager'),
-                      _tabButton('settings', Icons.tune_rounded, 'Theme Settings'),
-                      _tabButton('logs', Icons.terminal_rounded, 'Live Logs'),
+                      if (_activeTab == 'console') _buildConsoleTab(),
+                      if (_activeTab == 'ui_manager') _buildUiManagerTab(),
+                      if (_activeTab == 'settings') _buildSettingsTab(),
+                      if (_activeTab == 'logs') _buildLogsTab(),
                     ],
                   ),
                 ),
-                const Divider(color: Colors.white12, height: 24),
-
-                if (_activeTab == 'console') _buildConsoleTab(),
-                if (_activeTab == 'ui_manager') _buildUiManagerTab(),
-                if (_activeTab == 'settings') _buildSettingsTab(),
-                if (_activeTab == 'logs') _buildLogsTab(),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
