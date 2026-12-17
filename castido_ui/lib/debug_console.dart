@@ -4,12 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_paths.dart';
 import 'castido_logger.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'theme_vault.dart';
+import 'guest_manager.dart';
 
 class CastidoDebugConsole extends StatefulWidget {
   final String serverIp;
   final int serverPort;
   final String adminToken;
+  final CastidoGuestManager guestManager;
+  final String initialTab;
   final String activeThemeId;
   final String currentThemeName;
   final String? lastError;
@@ -40,12 +44,16 @@ class CastidoDebugConsole extends StatefulWidget {
   final VoidCallback onToggleLiveLogs;
   final void Function(String cmd) onRunSystemTool;
   final void Function(String action) onSystemAction;
+  final VoidCallback onGuestChanged;
+  final VoidCallback onShowGuestQrOnTv;
 
   const CastidoDebugConsole({
     super.key,
     required this.serverIp,
     required this.serverPort,
     required this.adminToken,
+    required this.guestManager,
+    this.initialTab = 'console',
     required this.activeThemeId,
     required this.currentThemeName,
     required this.lastError,
@@ -76,6 +84,8 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.onToggleLiveLogs,
     required this.onRunSystemTool,
     required this.onSystemAction,
+    required this.onGuestChanged,
+    required this.onShowGuestQrOnTv,
   });
 
   @override
@@ -84,9 +94,11 @@ class CastidoDebugConsole extends StatefulWidget {
 
 class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   final TextEditingController _wallpaperCtrl = TextEditingController();
+  final TextEditingController _wifiSsidCtrl = TextEditingController();
+  final TextEditingController _wifiPassCtrl = TextEditingController();
   final ScrollController _logScrollCtrl = ScrollController();
   List<CastidoThemeEntry> _themes = [];
-  String _activeTab = 'console';
+  late String _activeTab;
   bool _copied = false;
   bool _showToken = false;
   bool _installing = false;
@@ -94,7 +106,10 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   @override
   void initState() {
     super.initState();
+    _activeTab = widget.initialTab;
     _wallpaperCtrl.text = widget.activeWallpaperPath;
+    _wifiSsidCtrl.text = widget.guestManager.config.wifiSsid;
+    _wifiPassCtrl.text = widget.guestManager.config.wifiPassword;
     _scanThemes();
   }
 
@@ -107,6 +122,8 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   @override
   void dispose() {
     _wallpaperCtrl.dispose();
+    _wifiSsidCtrl.dispose();
+    _wifiPassCtrl.dispose();
     _logScrollCtrl.dispose();
     super.dispose();
   }
@@ -730,6 +747,286 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     );
   }
 
+  Widget _buildGuestTab() {
+    final cfg = widget.guestManager.config;
+    final remoteUrl = widget.guestManager.buildGuestRemoteUrl(widget.serverIp, widget.serverPort);
+    final wifiQr = widget.guestManager.buildWifiQrPayload();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: cfg.enabled ? widget.accentColor.withOpacity(0.6) : Colors.white12,
+            ),
+          ),
+          child: SwitchListTile(
+            activeColor: widget.accentColor,
+            secondary: Icon(
+              Icons.qr_code_2_rounded,
+              color: cfg.enabled ? widget.accentColor : Colors.white38,
+              size: 28,
+            ),
+            title: const Text(
+              'Enable Smart Guest Mode (Persists Across Reboots)',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+            subtitle: Text(
+              cfg.enabled
+                  ? 'Guest Server ACTIVE • Token: ${cfg.guestToken}'
+                  : 'Turn ON to generate scannable Guest Remote QR',
+              style: TextStyle(color: cfg.enabled ? widget.accentColor : Colors.white38, fontSize: 11),
+            ),
+            value: cfg.enabled,
+            onChanged: (val) async {
+              await widget.guestManager.setEnabled(val);
+              _wifiSsidCtrl.text = widget.guestManager.config.wifiSsid;
+              setState(() {});
+              widget.onGuestChanged();
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        if (cfg.enabled) ...[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Primary Guest Remote QR
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF131D33),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: widget.accentColor.withOpacity(0.4)),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        'GUEST REMOTE QR (SCAN TO CONTROL)',
+                        style: TextStyle(color: widget.accentColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.0),
+                      ),
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: QrImageView(
+                          data: remoteUrl,
+                          version: QrVersions.auto,
+                          size: 145,
+                          backgroundColor: Colors.white,
+                          padding: const EdgeInsets.all(8),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        remoteUrl,
+                        style: const TextStyle(color: Colors.white60, fontSize: 10.5, fontFamily: 'monospace'),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.orangeAccent,
+                              side: const BorderSide(color: Colors.orangeAccent),
+                            ),
+                            onPressed: () async {
+                              await widget.guestManager.rotateToken();
+                              setState(() {});
+                              widget.onGuestChanged();
+                            },
+                            icon: const Icon(Icons.refresh_rounded, size: 16),
+                            label: const Text('Kick & New QR', style: TextStyle(fontSize: 11)),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: widget.accentColor,
+                              foregroundColor: Colors.black,
+                            ),
+                            onPressed: widget.onShowGuestQrOnTv,
+                            icon: const Icon(Icons.tv_rounded, size: 16),
+                            label: const Text('Show on TV', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              // Optional Wi-Fi Join QR (for phones without data)
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF131D33),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'LOCAL WI-FI QR (FOR GUESTS WITHOUT DATA)',
+                        style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.8),
+                      ),
+                      const SizedBox(height: 8),
+                      if (wifiQr.isNotEmpty)
+                        Center(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: QrImageView(
+                              data: wifiQr,
+                              version: QrVersions.auto,
+                              size: 105,
+                              backgroundColor: Colors.white,
+                              padding: const EdgeInsets.all(6),
+                            ),
+                          ),
+                        )
+                      else
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(child: Text('Enter Wi-Fi SSID below to generate Wi-Fi QR', style: TextStyle(color: Colors.white38, fontSize: 11))),
+                        ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _wifiSsidCtrl,
+                        style: const TextStyle(color: Colors.white, fontSize: 12),
+                        decoration: const InputDecoration(
+                          labelText: 'Wi-Fi Name (SSID)',
+                          labelStyle: TextStyle(color: Colors.white54, fontSize: 11),
+                          isDense: true,
+                          filled: true,
+                          fillColor: Color(0xFF090F1D),
+                          border: OutlineInputBorder(borderSide: BorderSide.none),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _wifiPassCtrl,
+                              obscureText: true,
+                              style: const TextStyle(color: Colors.white, fontSize: 12),
+                              decoration: const InputDecoration(
+                                labelText: 'Wi-Fi Password (Optional)',
+                                labelStyle: TextStyle(color: Colors.white54, fontSize: 11),
+                                isDense: true,
+                                filled: true,
+                                fillColor: Color(0xFF090F1D),
+                                border: OutlineInputBorder(borderSide: BorderSide.none),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF1E293B),
+                              foregroundColor: widget.accentColor,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                            ),
+                            onPressed: () async {
+                              await widget.guestManager.updateWifiInfo(_wifiSsidCtrl.text, _wifiPassCtrl.text);
+                              setState(() {});
+                              widget.onGuestChanged();
+                            },
+                            child: const Text('Save', style: TextStyle(fontSize: 11)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+
+        const Text(
+          'GUEST PERMISSIONS (ADMIN LOCKS SENSITIVE CONTROLS)',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Column(
+            children: [
+              SwitchListTile(
+                activeColor: widget.accentColor,
+                title: const Text('Allow D-Pad Navigation (Up / Down / Left / Right / OK)', style: TextStyle(color: Colors.white, fontSize: 13)),
+                value: cfg.allowDpad,
+                onChanged: (v) async {
+                  await widget.guestManager.updatePermissions(allowDpad: v);
+                  setState(() {});
+                  widget.onGuestChanged();
+                },
+              ),
+              SwitchListTile(
+                activeColor: widget.accentColor,
+                title: const Text('Allow TV Volume Controls (Vol -, Mute, Vol +)', style: TextStyle(color: Colors.white, fontSize: 13)),
+                value: cfg.allowVolume,
+                onChanged: (v) async {
+                  await widget.guestManager.updatePermissions(allowVolume: v);
+                  setState(() {});
+                  widget.onGuestChanged();
+                },
+              ),
+              SwitchListTile(
+                activeColor: widget.accentColor,
+                title: const Text('Allow Switching Installed Themes', style: TextStyle(color: Colors.white, fontSize: 13)),
+                value: cfg.allowThemes,
+                onChanged: (v) async {
+                  await widget.guestManager.updatePermissions(allowThemes: v);
+                  setState(() {});
+                  widget.onGuestChanged();
+                },
+              ),
+              SwitchListTile(
+                activeColor: widget.accentColor,
+                title: const Text('Allow Wallpaper URL Suggestion', style: TextStyle(color: Colors.white, fontSize: 13)),
+                value: cfg.allowWallpaper,
+                onChanged: (v) async {
+                  await widget.guestManager.updatePermissions(allowWallpaper: v);
+                  setState(() {});
+                  widget.onGuestChanged();
+                },
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_rounded, size: 14, color: Colors.redAccent),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Always locked for Guests: Power Off, Reboot, Terminal, Raw .dart Scripts & .zip Install.',
+                        style: TextStyle(color: Colors.white54, fontSize: 11),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildLogsTab() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1137,6 +1434,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                     _tabButton('console', Icons.dashboard_rounded, 'Console'),
                     _tabButton('ui_manager', Icons.grid_view_rounded, 'UI Manager'),
                     _tabButton('settings', Icons.tune_rounded, 'Theme Settings'),
+                    _tabButton('guest', Icons.qr_code_2_rounded, 'Guest Mode'),
                     _tabButton('logs', Icons.terminal_rounded, 'Live Logs'),
                   ],
                 ),
@@ -1150,6 +1448,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                       if (_activeTab == 'console') _buildConsoleTab(),
                       if (_activeTab == 'ui_manager') _buildUiManagerTab(),
                       if (_activeTab == 'settings') _buildSettingsTab(),
+                      if (_activeTab == 'guest') _buildGuestTab(),
                       if (_activeTab == 'logs') _buildLogsTab(),
                     ],
                   ),

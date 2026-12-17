@@ -18,6 +18,8 @@ import 'video_layer.dart';
 import 'audio_engine.dart';
 import 'theme_vault.dart';
 import 'theme_installer.dart';
+import 'guest_manager.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +56,9 @@ class CastidoHomeScreen extends StatefulWidget {
 
 class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindingObserver {
   String _adminToken = "";
+  late final CastidoGuestManager _guestManager;
+  bool _showGuestQrPopup = false;
+  String _consoleInitialTab = "console";
   late Timer _clockTimer;
   late CastidoDevServer _devServer;
   String _timeString = '';
@@ -141,6 +146,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   void initState() {
     super.initState();
     _adminToken = _loadOrCreateAdminToken();
+    _guestManager = CastidoGuestManager();
+    _guestManager.init().then((_) { if (mounted) setState(() {}); });
     WidgetsBinding.instance.addObserver(this);
     _audioEngine = CastidoAudioEngine();
     _loadActiveThemeMeta();
@@ -194,6 +201,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         _handleOverlayAction({'action': action, 'command': cmd});
       },
       adminToken: _adminToken,
+      guestManager: _guestManager,
       onActivateInstalledTheme: (entry) async {
         await _activateVaultOrPresetEntry(entry, closeConsole: false);
       },
@@ -827,6 +835,100 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
   }
 
+  Widget _buildGuestQrTvOverlay() {
+    final cfg = _guestManager.config;
+    final remoteUrl = _guestManager.buildGuestRemoteUrl(_devServer.localIp, _devServer.port);
+    final wifiQr = _guestManager.buildWifiQrPayload();
+
+    return Container(
+      color: Colors.black.withOpacity(0.70),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0B1120),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: _accentColor.withOpacity(0.7), width: 1.8),
+            boxShadow: [BoxShadow(color: _accentColor.withOpacity(0.25), blurRadius: 36)],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.qr_code_2_rounded, color: _accentColor, size: 24),
+                  const SizedBox(width: 10),
+                  const Text(
+                    'CASTIDO GUEST REMOTE',
+                    style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 1.5),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (wifiQr.isNotEmpty) ...[
+                    Column(
+                      children: [
+                        const Text('1. JOIN WI-FI', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: QrImageView(data: wifiQr, version: QrVersions.auto, size: 170, backgroundColor: Colors.white, padding: const EdgeInsets.all(10)),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(cfg.wifiSsid, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                      ],
+                    ),
+                    const SizedBox(width: 24),
+                  ],
+                  Column(
+                    children: [
+                      Text(wifiQr.isNotEmpty ? '2. OPEN REMOTE' : 'SCAN TO CONTROL TV', style: TextStyle(color: _accentColor, fontSize: 11, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: QrImageView(data: remoteUrl, version: QrVersions.auto, size: 170, backgroundColor: Colors.white, padding: const EdgeInsets.all(10)),
+                      ),
+                      const SizedBox(height: 6),
+                      Text('Token: ${cfg.guestToken}', style: const TextStyle(color: Colors.white54, fontSize: 11, fontFamily: 'monospace')),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(foregroundColor: Colors.orangeAccent, side: const BorderSide(color: Colors.orangeAccent)),
+                    onPressed: () async {
+                      await _guestManager.rotateToken();
+                      setState(() {});
+                    },
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text('Kick & New QR'),
+                  ),
+                  const SizedBox(width: 10),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: _accentColor, foregroundColor: Colors.black),
+                    onPressed: () {
+                      setState(() => _showGuestQrPopup = false);
+                      _focusNode.requestFocus();
+                    },
+                    child: const Text('Close (Esc / G)', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildVolumeOsd() {
     final double barFrac = (_volumeOsdPercent / 120.0).clamp(0.0, 1.0);
     return Positioned(
@@ -1214,7 +1316,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               if (event.logicalKey == LogicalKeyboardKey.f12 ||
                   (isCtrl && event.logicalKey == LogicalKeyboardKey.keyD) ||
                   (_engineMode == 'canvas' && event.logicalKey == LogicalKeyboardKey.keyD)) {
-                setState(() => _showDebugConsole = true);
+                setState(() { _consoleInitialTab = 'console'; _showDebugConsole = true; });
                 return;
               }
               if ((isCtrl && event.logicalKey == LogicalKeyboardKey.keyR) ||
@@ -1226,6 +1328,22 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                   (isCtrl && event.logicalKey == LogicalKeyboardKey.keyL) ||
                   (_engineMode == 'canvas' && event.logicalKey == LogicalKeyboardKey.keyL)) {
                 setState(() => _showLiveLogs = !_showLiveLogs);
+                return;
+              }
+              if ((isCtrl && event.logicalKey == LogicalKeyboardKey.keyG) ||
+                  (_engineMode == 'canvas' && event.logicalKey == LogicalKeyboardKey.keyG)) {
+                if (_guestManager.config.enabled) {
+                  setState(() => _showGuestQrPopup = !_showGuestQrPopup);
+                } else {
+                  setState(() {
+                    _consoleInitialTab = 'guest';
+                    _showDebugConsole = true;
+                  });
+                }
+                return;
+              }
+              if (_showGuestQrPopup && event.logicalKey == LogicalKeyboardKey.escape) {
+                setState(() => _showGuestQrPopup = false);
                 return;
               }
             }
@@ -1408,6 +1526,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               // Protected AS-INVENTIONS Vault HUD (Unified Rendered Pixel + WCAG Contrast)
               _buildProtectedLogoHud(size),
               if (_showVolumeOsd) _buildVolumeOsd(),
+              if (_showGuestQrPopup && !_showDebugConsole) _buildGuestQrTvOverlay(),
 
               // Default-Hidden Live Log Box Overlay
               if (_showLiveLogs && !_showDebugConsole)
@@ -1420,6 +1539,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               if (_showDebugConsole)
                 CastidoDebugConsole(
                   adminToken: _adminToken,
+                  guestManager: _guestManager,
+                  initialTab: _consoleInitialTab,
                   onInstallThemeZip: (zipPath) async {
                     final res = await CastidoThemeInstaller.installFromZipFile(zipPath);
                     _notify(res.message);
@@ -1522,6 +1643,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                     _showDebugConsole = false;
                     _showLiveLogs = true;
                   }),
+                  onGuestChanged: () => setState(() {}),
+                  onShowGuestQrOnTv: () {
+                    setState(() {
+                      _showDebugConsole = false;
+                      _showGuestQrPopup = true;
+                    });
+                  },
                   onRunSystemTool: (cmd) {
                     _safeRunShell(cmd);
                     _notify("Opening Tool...");

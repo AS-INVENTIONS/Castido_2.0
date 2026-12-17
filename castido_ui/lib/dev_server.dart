@@ -5,12 +5,14 @@ import 'castido_logger.dart';
 import 'security_guard.dart';
 import 'theme_installer.dart';
 import 'theme_vault.dart';
+import 'guest_manager.dart';
 
 class CastidoDevServer {
   HttpServer? _server;
   String localIp = '127.0.0.1';
   final int port;
   final String adminToken;
+  final CastidoGuestManager guestManager;
 
   final Map<String, dynamic> Function() getStatus;
   final Future<String?> Function(String rawJson) onApplyThemeJson;
@@ -23,6 +25,7 @@ class CastidoDevServer {
   CastidoDevServer({
     this.port = 2026,
     required this.adminToken,
+    required this.guestManager,
     required this.getStatus,
     required this.onApplyThemeJson,
     required this.onApplyPreset,
@@ -60,7 +63,7 @@ class CastidoDevServer {
   void _addCors(HttpResponse res) {
     res.headers.set('Access-Control-Allow-Origin', '*');
     res.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Castido-Admin-Token');
+    res.headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Castido-Admin-Token, X-Castido-Guest-Token');
   }
 
   Future<void> _handleRequest(HttpRequest req) async {
@@ -77,7 +80,103 @@ class CastidoDevServer {
     CastidoLogger.info('HTTP ${req.method} $path');
 
     try {
-      if (req.method == 'GET' && path == '/api/status') {
+      if (req.method == 'GET' && path == '/guest') {
+        final guestFile = File(resolveCastidoPath('web_portal/guest.html'));
+        if (await guestFile.exists()) {
+          res.headers.contentType = ContentType.html;
+          res.write(await guestFile.readAsString());
+        } else {
+          res.statusCode = HttpStatus.notFound;
+          res.write('guest.html not found');
+        }
+      } else if (req.method == 'GET' && path == '/api/guest/status') {
+        res.headers.contentType = ContentType.json;
+        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        if (!guestManager.isTokenValid(tok)) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Guest session disabled or expired'}));
+        } else {
+          final cfg = guestManager.config;
+          final themes = cfg.allowThemes
+              ? CastidoThemeVault.scanAll().map((t) => {'id': t.id, 'name': t.name}).toList()
+              : [];
+          res.write(jsonEncode({
+            'ok': true,
+            'themeName': getStatus()['themeName'],
+            'permissions': {
+              'allowDpad': cfg.allowDpad,
+              'allowVolume': cfg.allowVolume,
+              'allowThemes': cfg.allowThemes,
+              'allowWallpaper': cfg.allowWallpaper,
+            },
+            'themes': themes,
+          }));
+        }
+      } else if (req.method == 'POST' && path == '/api/guest/action') {
+        res.headers.contentType = ContentType.json;
+        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        if (!guestManager.isTokenValid(tok)) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Guest session disabled or expired'}));
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          final act = (data['action'] ?? '').toString().toLowerCase();
+          final cfg = guestManager.config;
+          const dpadActs = {'up', 'down', 'left', 'right', 'select'};
+          const volActs = {'vol_up', 'vol_down', 'vol_mute'};
+          if (dpadActs.contains(act) && cfg.allowDpad) {
+            onAction(act, null);
+            res.write(jsonEncode({'ok': true}));
+          } else if (volActs.contains(act) && cfg.allowVolume) {
+            onAction(act, null);
+            res.write(jsonEncode({'ok': true}));
+          } else {
+            res.statusCode = HttpStatus.forbidden;
+            res.write(jsonEncode({'ok': false, 'error': 'Action not permitted for guests'}));
+          }
+        }
+      } else if (req.method == 'POST' && path == '/api/guest/preset') {
+        res.headers.contentType = ContentType.json;
+        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        if (!guestManager.isTokenValid(tok) || !guestManager.config.allowThemes) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Theme switching disabled for guests'}));
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          final tid = (data['id'] ?? '').toString();
+          final match = CastidoThemeVault.scanAll().cast<CastidoThemeEntry?>().firstWhere(
+                (e) => e?.id == tid,
+                orElse: () => null,
+              );
+          if (match == null) {
+            res.statusCode = HttpStatus.notFound;
+            res.write(jsonEncode({'ok': false, 'error': 'Theme not found'}));
+          } else {
+            await onActivateInstalledTheme(match);
+            res.write(jsonEncode({'ok': true}));
+          }
+        }
+      } else if (req.method == 'POST' && path == '/api/guest/wallpaper') {
+        res.headers.contentType = ContentType.json;
+        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        if (!guestManager.isTokenValid(tok) || !guestManager.config.allowWallpaper) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Wallpaper disabled for guests'}));
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          final u = (data['url'] ?? '').toString().trim();
+          if (u.startsWith('http://') || u.startsWith('https://')) {
+            await onApplyWallpaperUrl(u);
+            res.write(jsonEncode({'ok': true}));
+          } else {
+            res.statusCode = HttpStatus.badRequest;
+            res.write(jsonEncode({'ok': false, 'error': 'Only http/https URL allowed'}));
+          }
+        }
+      } else if (req.method == 'GET' && path == '/api/status') {
         res.headers.contentType = ContentType.json;
         res.write(jsonEncode({
           ...getStatus(),

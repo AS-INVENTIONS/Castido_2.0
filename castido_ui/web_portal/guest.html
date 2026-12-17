@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Castido 2.0 Guest Remote</title>
+<style>
+  :root { --accent: #00F5D4; --bg: #050811; --card: #0f172a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { background: var(--bg); color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 18px; text-align: center; }
+  h2 { color: var(--accent); letter-spacing: 2px; margin: 4px 0; font-size: 22px; }
+  .sub { font-size: 11px; color: #64748b; letter-spacing: 2px; margin-bottom: 16px; }
+  .pill { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-bottom: 14px; background: #0f172a; border: 1px solid #1e293b; color: #94a3b8; }
+  .pill.ok { border-color: #38ef7d55; color: #38ef7d; }
+  .pill.err { border-color: #ef444466; color: #f87171; }
+  .card { background: var(--card); border: 1px solid #1e293b; border-radius: 18px; padding: 16px; max-width: 420px; margin: 12px auto; }
+  .title { font-size: 11px; color: #94a3b8; letter-spacing: 1.5px; margin-bottom: 12px; font-weight: 700; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 70px); gap: 12px; justify-content: center; margin: 6px 0; }
+  button { background: #1e293b; color: var(--accent); border: 1px solid #00f5d444; border-radius: 14px; padding: 15px 12px; font-weight: 800; font-size: 16px; cursor: pointer; transition: transform .08s, background .12s; }
+  button:active { background: var(--accent); color: #000; transform: scale(0.96); }
+  .okbtn { background: #00f5d422; font-size: 14px; border-color: var(--accent); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .row button { flex: 1; min-width: 84px; font-size: 14px; padding: 12px; }
+  input { width: 100%; background: #020617; color: #e2e8f0; border: 1px solid #334155; border-radius: 12px; padding: 12px; margin: 6px 0 10px; font-size: 14px; }
+  .hidden { display: none; }
+  .locked-box { max-width: 400px; margin: 40px auto; padding: 26px; background: #19090b; border: 1px solid #ef444466; border-radius: 18px; color: #fca5a5; }
+</style>
+</head>
+<body>
+  <h2>CASTIDO 2.0</h2>
+  <div class="sub">SAFE GUEST REMOTE</div>
+  <div id="statusPill" class="pill">Connecting...</div>
+
+  <div id="lockedView" class="locked-box hidden">
+    <h3 style="margin-top:0;color:#f87171;">Guest Session Unavailable</h3>
+    <p id="lockedReason" style="font-size:13px;line-height:1.5;">Guest Mode was turned off or the QR code was refreshed by the TV owner. Please scan the latest QR code on the TV screen.</p>
+  </div>
+
+  <div id="remoteView" class="hidden">
+    <div id="dpadCard" class="card hidden">
+      <div class="title">NAVIGATION</div>
+      <div class="dpad">
+        <div></div><button onclick="gAct('up')">▲</button><div></div>
+        <button onclick="gAct('left')">◀</button><button class="okbtn" onclick="gAct('select')">OK</button><button onclick="gAct('right')">▶</button>
+        <div></div><button onclick="gAct('down')">▼</button><div></div>
+      </div>
+    </div>
+
+    <div id="volCard" class="card hidden">
+      <div class="title">TV AUDIO</div>
+      <div class="row">
+        <button onclick="gAct('vol_down')">🔉 Vol -</button>
+        <button onclick="gAct('vol_mute')">🔇 Mute</button>
+        <button onclick="gAct('vol_up')">🔊 Vol +</button>
+      </div>
+    </div>
+
+    <div id="themesCard" class="card hidden">
+      <div class="title">THEMES</div>
+      <div id="themeList" class="row">Loading...</div>
+    </div>
+
+    <div id="wpCard" class="card hidden">
+      <div class="title">SUGGEST WALLPAPER URL</div>
+      <input id="wpInput" placeholder="https://... image link">
+      <button style="width:100%" onclick="gWallpaper()">Apply Wallpaper</button>
+    </div>
+  </div>
+
+<script>
+const params = new URLSearchParams(window.location.search);
+let token = params.get('token');
+if (token) {
+  localStorage.setItem('castido_guest_token', token);
+  history.replaceState({}, document.title, window.location.pathname);
+} else {
+  token = localStorage.getItem('castido_guest_token') || '';
+}
+
+function hdrs() {
+  return { 'Content-Type': 'application/json', 'X-Castido-Guest-Token': token };
+}
+
+async function syncStatus() {
+  const pill = document.getElementById('statusPill');
+  const locked = document.getElementById('lockedView');
+  const remote = document.getElementById('remoteView');
+
+  if (!token) {
+    pill.className = 'pill err';
+    pill.textContent = 'No Guest Token';
+    locked.classList.remove('hidden');
+    remote.classList.add('hidden');
+    return;
+  }
+
+  try {
+    const r = await fetch('/api/guest/status?token=' + encodeURIComponent(token));
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      pill.className = 'pill err';
+      pill.textContent = 'Session Ended';
+      document.getElementById('lockedReason').textContent = d.error || 'Guest session closed by TV owner.';
+      locked.classList.remove('hidden');
+      remote.classList.add('hidden');
+      return;
+    }
+
+    pill.className = 'pill ok';
+    pill.textContent = 'Connected • ' + (d.themeName || 'Castido TV');
+    locked.classList.add('hidden');
+    remote.classList.remove('hidden');
+
+    const p = d.permissions || {};
+    document.getElementById('dpadCard').classList.toggle('hidden', !p.allowDpad);
+    document.getElementById('volCard').classList.toggle('hidden', !p.allowVolume);
+    document.getElementById('themesCard').classList.toggle('hidden', !p.allowThemes);
+    document.getElementById('wpCard').classList.toggle('hidden', !p.allowWallpaper);
+
+    if (p.allowThemes && Array.isArray(d.themes)) {
+      const box = document.getElementById('themeList');
+      box.innerHTML = '';
+      d.themes.forEach(t => {
+        const b = document.createElement('button');
+        b.textContent = t.name;
+        b.onclick = () => fetch('/api/guest/preset', { method: 'POST', headers: hdrs(), body: JSON.stringify({ id: t.id }) });
+        box.appendChild(b);
+      });
+    }
+  } catch (e) {
+    pill.className = 'pill err';
+    pill.textContent = 'TV Offline';
+  }
+}
+
+async function gAct(a) {
+  const r = await fetch('/api/guest/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: a }) });
+  if (r.status === 403) syncStatus();
+}
+
+async function gWallpaper() {
+  const u = document.getElementById('wpInput').value.trim();
+  if (!u) return;
+  await fetch('/api/guest/wallpaper', { method: 'POST', headers: hdrs(), body: JSON.stringify({ url: u }) });
+  document.getElementById('wpInput').value = '';
+}
+
+syncStatus();
+setInterval(syncStatus, 5000);
+</script>
+</body>
+</html>
