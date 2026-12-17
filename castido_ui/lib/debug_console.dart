@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -7,13 +8,14 @@ import 'castido_logger.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'theme_vault.dart';
 import 'guest_manager.dart';
+import 'profile_manager.dart';
 
 class CastidoDebugConsole extends StatefulWidget {
   final String serverIp;
   final int serverPort;
   final String adminToken;
   final CastidoGuestManager guestManager;
-  final ValueNotifier<String> relayStatus;
+  final CastidoProfileManager profileManager;
   final String initialTab;
   final String activeThemeId;
   final String currentThemeName;
@@ -54,7 +56,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.serverPort,
     required this.adminToken,
     required this.guestManager,
-    required this.relayStatus,
+    required this.profileManager,
     this.initialTab = 'console',
     required this.activeThemeId,
     required this.currentThemeName,
@@ -98,7 +100,8 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   final TextEditingController _wallpaperCtrl = TextEditingController();
   final TextEditingController _wifiSsidCtrl = TextEditingController();
   final TextEditingController _wifiPassCtrl = TextEditingController();
-  final TextEditingController _relayUrlCtrl = TextEditingController();
+  final TextEditingController _adminPwCtrl = TextEditingController();
+  Timer? _pairCountdownTimer;
   final ScrollController _logScrollCtrl = ScrollController();
   List<CastidoThemeEntry> _themes = [];
   late String _activeTab;
@@ -113,7 +116,6 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     _wallpaperCtrl.text = widget.activeWallpaperPath;
     _wifiSsidCtrl.text = widget.guestManager.config.wifiSsid;
     _wifiPassCtrl.text = widget.guestManager.config.wifiPassword;
-    _relayUrlCtrl.text = widget.guestManager.config.relayUrl;
     _scanThemes();
   }
 
@@ -128,7 +130,8 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     _wallpaperCtrl.dispose();
     _wifiSsidCtrl.dispose();
     _wifiPassCtrl.dispose();
-    _relayUrlCtrl.dispose();
+    _adminPwCtrl.dispose();
+    _pairCountdownTimer?.cancel();
     _logScrollCtrl.dispose();
     super.dispose();
   }
@@ -754,10 +757,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
 
   Widget _buildGuestTab() {
     final cfg = widget.guestManager.config;
-    final relayActive = cfg.relayEnabled && widget.relayStatus.value == 'connected' && widget.guestManager.buildRelayGuestUrl().isNotEmpty;
-    final remoteUrl = relayActive
-        ? widget.guestManager.buildRelayGuestUrl()
-        : widget.guestManager.buildGuestRemoteUrl(widget.serverIp, widget.serverPort);
+    final remoteUrl = widget.guestManager.buildGuestRemoteUrl(widget.serverIp, widget.serverPort);
     final wifiQr = widget.guestManager.buildWifiQrPayload();
 
     return Column(
@@ -815,7 +815,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   child: Column(
                     children: [
                       Text(
-                        relayActive ? '4G/5G INTERNET GUEST QR (ANYWHERE)' : 'LOCAL GUEST REMOTE QR (SCAN TO CONTROL)',
+                        'LOCAL GUEST REMOTE QR (SCAN TO CONTROL)',
                         style: TextStyle(color: widget.accentColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.0),
                       ),
                       const SizedBox(height: 10),
@@ -960,83 +960,6 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
           const SizedBox(height: 16),
         ],
 
-        const SizedBox(height: 16),
-        const Text(
-          '4G/5G INTERNET RELAY (CLOUDFLARE WORKER - 1-QR ANYWHERE)',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFF131D33),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white10),
-          ),
-          child: ValueListenableBuilder<String>(
-            valueListenable: widget.relayStatus,
-            builder: (context, rState, _) {
-              final Color stCol = rState == 'connected'
-                  ? const Color(0xFF38EF7D)
-                  : (rState == 'connecting' ? Colors.amber : (rState == 'error' ? Colors.redAccent : Colors.white38));
-              final String stLabel = rState == 'connected'
-                  ? '4G/5G Relay Online'
-                  : (rState == 'connecting' ? 'Connecting to Relay...' : (rState == 'error' ? 'Relay Offline / Check URL' : 'Relay Off (Local Wi-Fi Only)'));
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: widget.accentColor,
-                    title: const Text('Enable Internet Guest Relay (4G/5G)', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
-                    subtitle: Text(stLabel, style: TextStyle(color: stCol, fontSize: 11)),
-                    value: cfg.relayEnabled,
-                    onChanged: (v) async {
-                      await widget.guestManager.updateRelayConfig(enabled: v, url: _relayUrlCtrl.text);
-                      setState(() {});
-                      widget.onGuestChanged();
-                    },
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _relayUrlCtrl,
-                          style: const TextStyle(color: Colors.white, fontSize: 12),
-                          decoration: const InputDecoration(
-                            labelText: 'Cloudflare Worker URL (https://castido-relay.xxx.workers.dev)',
-                            labelStyle: TextStyle(color: Colors.white54, fontSize: 11),
-                            isDense: true,
-                            filled: true,
-                            fillColor: Color(0xFF090F1D),
-                            border: OutlineInputBorder(borderSide: BorderSide.none),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: widget.accentColor,
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                        ),
-                        onPressed: () async {
-                          await widget.guestManager.updateRelayConfig(url: _relayUrlCtrl.text);
-                          setState(() {});
-                          widget.onGuestChanged();
-                        },
-                        child: const Text('Connect', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 16),
-
         const Text(
           'GUEST PERMISSIONS (ADMIN LOCKS SENSITIVE CONTROLS)',
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
@@ -1118,6 +1041,267 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildProfileTab() {
+    final pm = widget.profileManager;
+    final pairing = pm.activePairing;
+    final pairingValid = pairing != null && !pairing.isExpired;
+    final pairPayload = pairingValid ? pm.buildPairingQrPayload(widget.serverIp, widget.serverPort) : '';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 1. Admin Password & Console Lock Card
+        const Text(
+          'ADMIN PASSWORD & CONSOLE SECURITY (PBKDF2-SHA256)',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(pm.hasAdminPassword ? Icons.verified_user_rounded : Icons.shield_outlined, color: widget.accentColor, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    pm.hasAdminPassword ? 'Admin Password Set (Salted PBKDF2)' : 'No Admin Password Set (Recommended before pairing)',
+                    style: TextStyle(color: pm.hasAdminPassword ? const Color(0xFF38EF7D) : Colors.amber, fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _adminPwCtrl,
+                      obscureText: true,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: const InputDecoration(
+                        hintText: 'Enter new Admin Password...',
+                        hintStyle: TextStyle(color: Colors.white38),
+                        isDense: true,
+                        filled: true,
+                        fillColor: Color(0xFF090F1D),
+                        border: OutlineInputBorder(borderSide: BorderSide.none),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black),
+                    onPressed: () async {
+                      if (_adminPwCtrl.text.trim().isEmpty) return;
+                      await pm.setAdminPassword(_adminPwCtrl.text.trim());
+                      _adminPwCtrl.clear();
+                      setState(() {});
+                    },
+                    child: const Text('Save Password', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  ),
+                  if (pm.hasAdminPassword) ...[
+                    const SizedBox(width: 6),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent, side: const BorderSide(color: Colors.redAccent)),
+                      onPressed: () async {
+                        await pm.setAdminPassword('');
+                        setState(() {});
+                      },
+                      child: const Text('Clear', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ],
+              ),
+              if (pm.hasAdminPassword) ...[
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: widget.accentColor,
+                  title: const Text('Require Password to Open TV Control Center (D / Logo Tap)', style: TextStyle(color: Colors.white, fontSize: 12.5)),
+                  value: pm.lockConsoleWithPassword,
+                  onChanged: (v) async {
+                    await pm.setConsoleLock(v);
+                    setState(() {});
+                  },
+                ),
+              ],
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeColor: widget.accentColor,
+                title: const Text('Allow Legacy Dev Token (for index.html testing)', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                subtitle: const Text('Turn OFF for strict Ed25519 Mobile App Crypto-Only mode', style: TextStyle(color: Colors.white38, fontSize: 10.5)),
+                value: pm.allowLegacyDevToken,
+                onChanged: (v) async {
+                  await pm.setAllowLegacyDevToken(v);
+                  setState(() {});
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // 2. Cryptographic Pairing Handshake Card
+        const Text(
+          'MOBILE APP CRYPTO PAIRING (ED25519 HANDSHAKE)',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: pairingValid ? widget.accentColor.withOpacity(0.6) : Colors.white10),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('TV Identity: ${pm.tvId}', style: TextStyle(color: widget.accentColor, fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Stolen APKs cannot connect without scanning this single-use 2-minute cryptographic pairing QR.',
+                      style: TextStyle(color: Colors.white60, fontSize: 11.5),
+                    ),
+                    const SizedBox(height: 12),
+                    if (pairingValid) ...[
+                      Text('Pairing Code: ${pairing.code}', style: const TextStyle(color: Colors.white, fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: 14)),
+                      const SizedBox(height: 4),
+                      Text('Expires in ${pairing.remainingSeconds}s', style: const TextStyle(color: Colors.amber, fontSize: 11)),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent, side: const BorderSide(color: Colors.redAccent)),
+                        onPressed: () {
+                          pm.cancelPairingWindow();
+                          _pairCountdownTimer?.cancel();
+                          setState(() {});
+                        },
+                        child: const Text('Cancel Pairing'),
+                      ),
+                    ] else
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black),
+                        onPressed: () {
+                          pm.startPairingWindow();
+                          _pairCountdownTimer?.cancel();
+                          _pairCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+                            if (!mounted) return;
+                            if (pm.activePairing == null || pm.activePairing!.isExpired) {
+                              _pairCountdownTimer?.cancel();
+                            }
+                            setState(() {});
+                          });
+                          setState(() {});
+                        },
+                        icon: const Icon(Icons.key_rounded, size: 17),
+                        label: const Text('Generate Pairing QR (2 min)', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                  ],
+                ),
+              ),
+              if (pairingValid && pairPayload.isNotEmpty) ...[
+                const SizedBox(width: 16),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: QrImageView(
+                    data: pairPayload,
+                    version: QrVersions.auto,
+                    size: 140,
+                    backgroundColor: Colors.white,
+                    padding: const EdgeInsets.all(8),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // 3. Paired Trusted Devices List (Revoke / Logout)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'PAIRED TRUSTED DEVICES (${pm.pairedDevices.length})',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
+            ),
+            if (pm.pairedDevices.isNotEmpty)
+              TextButton.icon(
+                onPressed: () async {
+                  await pm.revokeAllDevices();
+                  setState(() {});
+                },
+                icon: const Icon(Icons.logout_rounded, size: 15, color: Colors.redAccent),
+                label: const Text('Logout All', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (pm.pairedDevices.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF131D33),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: const Text(
+              'No mobile devices paired yet. Use "Generate Pairing QR" when connecting our Companion App.',
+              style: TextStyle(color: Colors.white38, fontSize: 12),
+            ),
+          )
+        else
+          Column(
+            children: pm.pairedDevices.map((dev) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF131D33),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: widget.accentColor.withOpacity(0.35)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.smartphone_rounded, color: widget.accentColor, size: 22),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(dev.deviceName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                          Text('ID: ${dev.deviceId} • Last Seen: ${dev.lastSeen}', style: const TextStyle(color: Colors.white54, fontSize: 10.5, fontFamily: 'monospace')),
+                        ],
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent, side: const BorderSide(color: Colors.redAccent)),
+                      onPressed: () async {
+                        await pm.revokeDevice(dev.deviceId);
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.logout_rounded, size: 15),
+                      label: const Text('Revoke', style: TextStyle(fontSize: 11)),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
       ],
     );
   }
@@ -1530,6 +1714,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                     _tabButton('ui_manager', Icons.grid_view_rounded, 'UI Manager'),
                     _tabButton('settings', Icons.tune_rounded, 'Theme Settings'),
                     _tabButton('guest', Icons.qr_code_2_rounded, 'Guest Mode'),
+                    _tabButton('profile', Icons.verified_user_rounded, 'Profile'),
                     _tabButton('logs', Icons.terminal_rounded, 'Live Logs'),
                   ],
                 ),
@@ -1544,6 +1729,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                       if (_activeTab == 'ui_manager') _buildUiManagerTab(),
                       if (_activeTab == 'settings') _buildSettingsTab(),
                       if (_activeTab == 'guest') _buildGuestTab(),
+                      if (_activeTab == 'profile') _buildProfileTab(),
                       if (_activeTab == 'logs') _buildLogsTab(),
                     ],
                   ),

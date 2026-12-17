@@ -4,6 +4,7 @@ import 'dart:io';
 import 'app_paths.dart';
 import 'castido_logger.dart';
 import 'guest_manager.dart';
+import 'profile_manager.dart';
 import 'security_guard.dart';
 import 'theme_installer.dart';
 import 'theme_vault.dart';
@@ -14,6 +15,7 @@ class CastidoDevServer {
   final int port;
   final String adminToken;
   final CastidoGuestManager guestManager;
+  final CastidoProfileManager profileManager;
 
   final Map<String, dynamic> Function() getStatus;
   final Map<String, String> Function() getActiveThemeInfo;
@@ -28,6 +30,7 @@ class CastidoDevServer {
     this.port = 2026,
     required this.adminToken,
     required this.guestManager,
+    required this.profileManager,
     required this.getStatus,
     required this.getActiveThemeInfo,
     required this.onApplyThemeJson,
@@ -64,7 +67,7 @@ class CastidoDevServer {
   void _addCors(HttpResponse res) {
     res.headers.set('Access-Control-Allow-Origin', '*');
     res.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Castido-Admin-Token, X-Castido-Guest-Token');
+    res.headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Castido-Admin-Token, X-Castido-Guest-Token, X-Castido-Device-Id, X-Castido-Session-Token');
   }
 
   void _addGuestCsp(HttpResponse res) {
@@ -75,7 +78,12 @@ class CastidoDevServer {
   }
 
   bool _isAdminAuthorized(HttpRequest req) {
-    if (adminToken.isEmpty) return false;
+    final devId = req.headers.value('x-castido-device-id');
+    final sessTok = req.headers.value('x-castido-session-token');
+    if (profileManager.isDeviceSessionValid(devId, sessTok)) {
+      return true;
+    }
+    if (!profileManager.allowLegacyDevToken || adminToken.isEmpty) return false;
     final hdr = req.headers.value('x-castido-admin-token') ?? req.uri.queryParameters['admin_token'] ?? '';
     return hdr == adminToken;
   }
@@ -367,6 +375,52 @@ class CastidoDevServer {
             res.statusCode = HttpStatus.badRequest;
             res.write(jsonEncode({'ok': false, 'error': 'Only http/https URL allowed'}));
           }
+        }
+      } else if (req.method == 'POST' && path == '/api/profile/pair') {
+        res.headers.contentType = ContentType.json;
+        final body = await utf8.decoder.bind(req).join();
+        final data = jsonDecode(body);
+        final out = await profileManager.handlePairRequest(
+          deviceId: (data['deviceId'] ?? '').toString(),
+          deviceName: (data['deviceName'] ?? '').toString(),
+          publicKeyBase64: (data['publicKeyBase64'] ?? '').toString(),
+          pairingCode: (data['pairingCode'] ?? '').toString(),
+          handshakeProofBase64: (data['handshakeProofBase64'] ?? '').toString(),
+          adminPassword: (data['adminPassword'] ?? '').toString(),
+        );
+        if (out['ok'] != true) res.statusCode = HttpStatus.forbidden;
+        res.write(jsonEncode(out));
+      } else if (req.method == 'GET' && path == '/api/profile/challenge') {
+        res.headers.contentType = ContentType.json;
+        final devId = req.uri.queryParameters['deviceId'] ?? '';
+        final nonce = profileManager.issueChallenge(devId);
+        if (nonce == null) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Device not paired'}));
+        } else {
+          res.write(jsonEncode({'ok': true, 'nonce': nonce, 'tvId': profileManager.tvId}));
+        }
+      } else if (req.method == 'POST' && path == '/api/profile/verify') {
+        res.headers.contentType = ContentType.json;
+        final body = await utf8.decoder.bind(req).join();
+        final data = jsonDecode(body);
+        final out = await profileManager.verifyChallenge(
+          deviceId: (data['deviceId'] ?? '').toString(),
+          nonce: (data['nonce'] ?? '').toString(),
+          signatureBase64: (data['signatureBase64'] ?? '').toString(),
+        );
+        if (out['ok'] != true) res.statusCode = HttpStatus.forbidden;
+        res.write(jsonEncode(out));
+      } else if (req.method == 'POST' && path == '/api/profile/logout') {
+        res.headers.contentType = ContentType.json;
+        if (!_isAdminAuthorized(req)) {
+          await _sendForbiddenAdmin(res);
+        } else {
+          final devId = req.headers.value('x-castido-device-id') ?? '';
+          if (devId.isNotEmpty) {
+            await profileManager.revokeDevice(devId);
+          }
+          res.write(jsonEncode({'ok': true}));
         }
       } else if (req.method == 'GET' && path == '/api/status') {
         res.headers.contentType = ContentType.json;

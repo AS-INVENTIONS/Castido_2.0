@@ -16,6 +16,7 @@ dependencies:
   media_kit_libs_linux: ^1.2.1
   archive: ^4.7.1
   qr_flutter: ^4.1.0
+  cryptography: ^2.7.0
 
 dev_dependencies:
   flutter_test:

@@ -15,10 +15,6 @@ class CastidoGuestConfig {
   bool allowThemes;
   bool allowWallpaper;
   bool allowKeyboard;
-  bool relayEnabled;
-  String relayUrl;
-  String relayRoomId;
-  String relaySecret;
 
   CastidoGuestConfig({
     this.enabled = false,
@@ -30,10 +26,6 @@ class CastidoGuestConfig {
     this.allowThemes = false,
     this.allowWallpaper = false,
     this.allowKeyboard = true,
-    this.relayEnabled = false,
-    this.relayUrl = '',
-    this.relayRoomId = '',
-    this.relaySecret = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -46,10 +38,6 @@ class CastidoGuestConfig {
         'allowThemes': allowThemes,
         'allowWallpaper': allowWallpaper,
         'allowKeyboard': allowKeyboard,
-        'relayEnabled': relayEnabled,
-        'relayUrl': relayUrl,
-        'relayRoomId': relayRoomId,
-        'relaySecret': relaySecret,
       };
 
   factory CastidoGuestConfig.fromJson(Map<String, dynamic> j) {
@@ -63,10 +51,6 @@ class CastidoGuestConfig {
       allowThemes: j['allowThemes'] == true,
       allowWallpaper: j['allowWallpaper'] == true,
       allowKeyboard: j['allowKeyboard'] != false,
-      relayEnabled: j['relayEnabled'] == true,
-      relayUrl: (j['relayUrl'] ?? '').toString(),
-      relayRoomId: (j['relayRoomId'] ?? '').toString(),
-      relaySecret: (j['relaySecret'] ?? '').toString(),
     );
   }
 }
@@ -92,12 +76,6 @@ class CastidoGuestManager {
       }
       if (config.guestToken.trim().isEmpty) {
         config.guestToken = _genToken();
-      }
-      if (config.relayRoomId.trim().isEmpty) {
-        config.relayRoomId = _genToken();
-      }
-      if (config.relaySecret.trim().isEmpty) {
-        config.relaySecret = '${_genToken()}${_genToken()}';
       }
       if (config.wifiSsid.trim().isEmpty) {
         config.wifiSsid = await detectActiveWifiSsid();
@@ -171,20 +149,6 @@ class CastidoGuestManager {
     if (!config.enabled) return false;
     if (token == null || token.trim().isEmpty) return false;
     return token.trim() == config.guestToken;
-  }
-
-  Future<void> updateRelayConfig({bool? enabled, String? url}) async {
-    if (enabled != null) config.relayEnabled = enabled;
-    if (url != null) config.relayUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
-    if (config.relayRoomId.isEmpty) config.relayRoomId = _genToken();
-    if (config.relaySecret.isEmpty) config.relaySecret = '${_genToken()}${_genToken()}';
-    await save();
-  }
-
-  String buildRelayGuestUrl() {
-    final base = config.relayUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    if (base.isEmpty) return '';
-    return '$base/guest?room=${config.relayRoomId}&token=${config.guestToken}';
   }
 
   String buildGuestRemoteUrl(String ip, int port) {

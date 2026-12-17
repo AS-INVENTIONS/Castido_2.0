@@ -19,7 +19,7 @@ import 'audio_engine.dart';
 import 'theme_vault.dart';
 import 'theme_installer.dart';
 import 'guest_manager.dart';
-import 'relay_client.dart';
+import 'profile_manager.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 void main() {
@@ -58,7 +58,7 @@ class CastidoHomeScreen extends StatefulWidget {
 class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindingObserver {
   String _adminToken = "";
   late final CastidoGuestManager _guestManager;
-  late final CastidoRelayClient _relayClient;
+  late final CastidoProfileManager _profileManager;
   bool _showGuestQrPopup = false;
   String _consoleInitialTab = "console";
   late Timer _clockTimer;
@@ -150,11 +150,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     super.initState();
     _adminToken = _loadOrCreateAdminToken();
     _guestManager = CastidoGuestManager();
-    _relayClient = CastidoRelayClient(guestManager: _guestManager, localPort: 2026);
-    _guestManager.init().then((_) {
-      _relayClient.sync();
-      if (mounted) setState(() {});
-    });
+    _profileManager = CastidoProfileManager();
+    _profileManager.init().then((_) { if (mounted) setState(() {}); });
+    _guestManager.init().then((_) { if (mounted) setState(() {}); });
     WidgetsBinding.instance.addObserver(this);
     _audioEngine = CastidoAudioEngine();
     _loadActiveThemeMeta();
@@ -210,6 +208,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       },
       adminToken: _adminToken,
       guestManager: _guestManager,
+      profileManager: _profileManager,
       onActivateInstalledTheme: (entry) async {
         await _activateVaultOrPresetEntry(entry, closeConsole: false);
       },
@@ -597,7 +596,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _previewCaptureTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _audioEngine.dispose();
-    _relayClient.dispose();
     _devServer.stop();
     _focusNode.dispose();
     super.dispose();
@@ -875,12 +873,98 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
   }
 
+  Future<void> _requestOpenConsole({String tab = 'console'}) async {
+    if (!_profileManager.lockConsoleWithPassword || !_profileManager.hasAdminPassword) {
+      setState(() {
+        _consoleInitialTab = tab;
+        _showDebugConsole = true;
+      });
+      return;
+    }
+
+    final ctrl = TextEditingController();
+    String? errText;
+    await showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDlg) {
+            return AlertDialog(
+              backgroundColor: const Color(0xFF0B1120),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: _accentColor.withOpacity(0.6)),
+              ),
+              title: Row(
+                children: [
+                  Icon(Icons.lock_rounded, color: _accentColor),
+                  const SizedBox(width: 8),
+                  const Text('Admin Unlock', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    obscureText: true,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: 'Enter Admin Password',
+                      hintStyle: const TextStyle(color: Colors.white38),
+                      errorText: errText,
+                      filled: true,
+                      fillColor: const Color(0xFF131D33),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                    ),
+                    onSubmitted: (_) async {
+                      if (await _profileManager.verifyAdminPassword(ctrl.text)) {
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          setState(() {
+                            _consoleInitialTab = tab;
+                            _showDebugConsole = true;
+                          });
+                        }
+                      } else {
+                        setDlg(() => errText = 'Incorrect Password');
+                      }
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel', style: TextStyle(color: Colors.white60))),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: _accentColor, foregroundColor: Colors.black),
+                  onPressed: () async {
+                    if (await _profileManager.verifyAdminPassword(ctrl.text)) {
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (mounted) {
+                        setState(() {
+                          _consoleInitialTab = tab;
+                          _showDebugConsole = true;
+                        });
+                      }
+                    } else {
+                      setDlg(() => errText = 'Incorrect Password');
+                    }
+                  },
+                  child: const Text('Unlock', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    ctrl.dispose();
+  }
+
   Widget _buildGuestQrTvOverlay() {
     final cfg = _guestManager.config;
-    final bool relayOnline = cfg.relayEnabled && _relayClient.isConnected && _guestManager.buildRelayGuestUrl().isNotEmpty;
-    final remoteUrl = relayOnline
-        ? _guestManager.buildRelayGuestUrl()
-        : _guestManager.buildGuestRemoteUrl(_devServer.localIp, _devServer.port);
+    final remoteUrl = _guestManager.buildGuestRemoteUrl(_devServer.localIp, _devServer.port);
     final wifiQr = _guestManager.buildWifiQrPayload();
 
     return Container(
@@ -929,7 +1013,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                   ],
                   Column(
                     children: [
-                      Text(relayOnline ? 'SCAN WITH 4G/5G OR WI-FI' : (wifiQr.isNotEmpty ? '2. OPEN REMOTE' : 'SCAN TO CONTROL TV'), style: TextStyle(color: _accentColor, fontSize: 11, fontWeight: FontWeight.bold)),
+                      Text(wifiQr.isNotEmpty ? '2. OPEN REMOTE' : 'SCAN TO CONTROL TV', style: TextStyle(color: _accentColor, fontSize: 11, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(14),
@@ -1359,7 +1443,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               if (event.logicalKey == LogicalKeyboardKey.f12 ||
                   (isCtrl && event.logicalKey == LogicalKeyboardKey.keyD) ||
                   (_engineMode == 'canvas' && event.logicalKey == LogicalKeyboardKey.keyD)) {
-                setState(() { _consoleInitialTab = 'console'; _showDebugConsole = true; });
+                _requestOpenConsole(tab: 'console');
                 return;
               }
               if ((isCtrl && event.logicalKey == LogicalKeyboardKey.keyR) ||
@@ -1378,10 +1462,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 if (_guestManager.config.enabled) {
                   setState(() => _showGuestQrPopup = !_showGuestQrPopup);
                 } else {
-                  setState(() {
-                    _consoleInitialTab = 'guest';
-                    _showDebugConsole = true;
-                  });
+_requestOpenConsole(tab: 'guest');
                 }
                 return;
               }
@@ -1583,7 +1664,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 CastidoDebugConsole(
                   adminToken: _adminToken,
                   guestManager: _guestManager,
-                  relayStatus: _relayClient.status,
+                  profileManager: _profileManager,
                   initialTab: _consoleInitialTab,
                   onInstallThemeZip: (zipPath) async {
                     final res = await CastidoThemeInstaller.installFromZipFile(zipPath);
@@ -1687,10 +1768,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                     _showDebugConsole = false;
                     _showLiveLogs = true;
                   }),
-                  onGuestChanged: () {
-                    _relayClient.reconnect();
-                    setState(() {});
-                  },
+                  onGuestChanged: () => setState(() {}),
                   onShowGuestQrOnTv: () {
                     setState(() {
                       _showDebugConsole = false;
@@ -1773,7 +1851,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           _lastLogoTap = now;
           if (_logoTapCount >= 3) {
             _logoTapCount = 0;
-            setState(() => _showDebugConsole = !_showDebugConsole);
+            if (_showDebugConsole) {
+              setState(() => _showDebugConsole = false);
+            } else {
+              _requestOpenConsole(tab: 'console');
+            }
           }
         },
         child: Opacity(
