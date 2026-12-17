@@ -19,6 +19,7 @@ import 'audio_engine.dart';
 import 'theme_vault.dart';
 import 'theme_installer.dart';
 import 'guest_manager.dart';
+import 'qr_showcase.dart';
 import 'profile_manager.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -60,6 +61,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   late final CastidoGuestManager _guestManager;
   late final CastidoProfileManager _profileManager;
   bool _showGuestQrPopup = false;
+  bool _showPairingQrPopup = false;
+  Timer? _pairingTvRefreshTimer;
   String _consoleInitialTab = "console";
   late Timer _clockTimer;
   late CastidoDevServer _devServer;
@@ -594,6 +597,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _clockTimer.cancel();
     _volumeOsdTimer?.cancel();
     _previewCaptureTimer?.cancel();
+    _pairingTvRefreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _audioEngine.dispose();
     _devServer.stop();
@@ -1466,8 +1470,12 @@ _requestOpenConsole(tab: 'guest');
                 }
                 return;
               }
-              if (_showGuestQrPopup && event.logicalKey == LogicalKeyboardKey.escape) {
-                setState(() => _showGuestQrPopup = false);
+              if ((_showGuestQrPopup || _showPairingQrPopup) && event.logicalKey == LogicalKeyboardKey.escape) {
+                _pairingTvRefreshTimer?.cancel();
+                setState(() {
+                  _showGuestQrPopup = false;
+                  _showPairingQrPopup = false;
+                });
                 return;
               }
             }
@@ -1650,7 +1658,38 @@ _requestOpenConsole(tab: 'guest');
               // Protected AS-INVENTIONS Vault HUD (Unified Rendered Pixel + WCAG Contrast)
               _buildProtectedLogoHud(size),
               if (_showVolumeOsd) _buildVolumeOsd(),
-              if (_showGuestQrPopup && !_showDebugConsole) _buildGuestQrTvOverlay(),
+              if (_showGuestQrPopup && !_showDebugConsole)
+                CastidoTvQrShowcase(
+                  isPairing: false,
+                  guestManager: _guestManager,
+                  profileManager: _profileManager,
+                  serverIp: _devServer.localIp,
+                  serverPort: _devServer.port,
+                  accentColor: _accentColor,
+                  onRotateGuestToken: () async {
+                    await _guestManager.rotateToken();
+                    setState(() {});
+                  },
+                  onClose: () {
+                    setState(() => _showGuestQrPopup = false);
+                    _focusNode.requestFocus();
+                  },
+                ),
+              if (_showPairingQrPopup && !_showDebugConsole)
+                CastidoTvQrShowcase(
+                  isPairing: true,
+                  guestManager: _guestManager,
+                  profileManager: _profileManager,
+                  serverIp: _devServer.localIp,
+                  serverPort: _devServer.port,
+                  accentColor: _accentColor,
+                  onRotateGuestToken: () {},
+                  onClose: () {
+                    _pairingTvRefreshTimer?.cancel();
+                    setState(() => _showPairingQrPopup = false);
+                    _focusNode.requestFocus();
+                  },
+                ),
 
               // Default-Hidden Live Log Box Overlay
               if (_showLiveLogs && !_showDebugConsole)
@@ -1769,6 +1808,20 @@ _requestOpenConsole(tab: 'guest');
                     _showLiveLogs = true;
                   }),
                   onGuestChanged: () => setState(() {}),
+                  onShowPairingQrOnTv: () {
+                    _pairingTvRefreshTimer?.cancel();
+                    _pairingTvRefreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+                      if (!mounted || !_showPairingQrPopup) {
+                        _pairingTvRefreshTimer?.cancel();
+                        return;
+                      }
+                      setState(() {});
+                    });
+                    setState(() {
+                      _showDebugConsole = false;
+                      _showPairingQrPopup = true;
+                    });
+                  },
                   onShowGuestQrOnTv: () {
                     setState(() {
                       _showDebugConsole = false;

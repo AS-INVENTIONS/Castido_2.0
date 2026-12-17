@@ -1,0 +1,52 @@
+{
+  "storeName": "Castido 2.0 Official Theme Store",
+  "themes": [
+    {
+      "id": "store_flight_deck",
+      "name": "Anti-Gravity Flight Deck",
+      "author": "AS-INVENTIONS",
+      "version": "2.0",
+      "description": "Interactive orbital radar deck with custom trigonometric math curve and clickable HUD D-Pad.",
+      "type": "json",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/castido_ui/themes/flight_deck.json",
+      "previewUrl": "",
+      "accentColor": "#00F5D4",
+      "tags": [
+        "CANVAS",
+        "CUSTOM MATH",
+        "HUD"
+      ]
+    },
+    {
+      "id": "store_sunset_tv",
+      "name": "Sunset Smart TV",
+      "author": "AS-INVENTIONS",
+      "version": "2.0",
+      "description": "Warm horizon gradient Smart TV launcher with clean horizontal dock.",
+      "type": "json",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/castido_ui/themes/sunset_tv.json",
+      "previewUrl": "",
+      "accentColor": "#E27E36",
+      "tags": [
+        "CANVAS",
+        "CLASSIC TV"
+      ]
+    },
+    {
+      "id": "store_magnetic_search",
+      "name": "Eval Magnetic Search Lab",
+      "author": "AS-INVENTIONS",
+      "version": "2.0",
+      "description": "Live sandboxed Dart script UI where floating app tiles magnetically snap to your search query.",
+      "type": "json",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/castido_ui/themes/eval_magnetic_search.json",
+      "scriptUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/castido_ui/scripts/magnetic_search.dart",
+      "previewUrl": "",
+      "accentColor": "#00F5D4",
+      "tags": [
+        "EVAL",
+        "LIVE SEARCH"
+      ]
+    }
+  ]
+}

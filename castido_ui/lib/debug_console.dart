@@ -7,6 +7,8 @@ import 'app_paths.dart';
 import 'castido_logger.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'theme_vault.dart';
+import 'theme_store.dart';
+import 'qr_showcase.dart';
 import 'guest_manager.dart';
 import 'profile_manager.dart';
 
@@ -49,6 +51,7 @@ class CastidoDebugConsole extends StatefulWidget {
   final void Function(String action) onSystemAction;
   final VoidCallback onGuestChanged;
   final VoidCallback onShowGuestQrOnTv;
+  final VoidCallback onShowPairingQrOnTv;
 
   const CastidoDebugConsole({
     super.key,
@@ -90,6 +93,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.onSystemAction,
     required this.onGuestChanged,
     required this.onShowGuestQrOnTv,
+    required this.onShowPairingQrOnTv,
   });
 
   @override
@@ -108,6 +112,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   bool _copied = false;
   bool _showToken = false;
   bool _installing = false;
+  bool _showStoreSubTab = false;
 
   @override
   void initState() {
@@ -377,6 +382,35 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          children: [
+            ChoiceChip(
+              label: const Text('Installed Themes'),
+              selected: !_showStoreSubTab,
+              selectedColor: widget.accentColor,
+              backgroundColor: const Color(0xFF131D33),
+              labelStyle: TextStyle(color: !_showStoreSubTab ? Colors.black : Colors.white70, fontWeight: FontWeight.bold, fontSize: 12),
+              onSelected: (_) => setState(() => _showStoreSubTab = false),
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              avatar: Icon(Icons.cloud_download_rounded, size: 15, color: _showStoreSubTab ? Colors.black : widget.accentColor),
+              label: const Text('GitHub Theme Store'),
+              selected: _showStoreSubTab,
+              selectedColor: widget.accentColor,
+              backgroundColor: const Color(0xFF131D33),
+              labelStyle: TextStyle(color: _showStoreSubTab ? Colors.black : Colors.white70, fontWeight: FontWeight.bold, fontSize: 12),
+              onSelected: (_) => setState(() => _showStoreSubTab = true),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_showStoreSubTab)
+          CastidoThemeStoreView(
+            accentColor: widget.accentColor,
+            onActivateTheme: widget.onActivateTheme,
+          )
+        else ...[
+        Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
@@ -574,6 +608,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               );
             },
           ),
+        ],
       ],
     );
   }
@@ -800,162 +835,16 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
         const SizedBox(height: 16),
 
         if (cfg.enabled) ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Primary Guest Remote QR
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF131D33),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: widget.accentColor.withOpacity(0.4)),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        'LOCAL GUEST REMOTE QR (SCAN TO CONTROL)',
-                        style: TextStyle(color: widget.accentColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.0),
-                      ),
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: QrImageView(
-                          data: remoteUrl,
-                          version: QrVersions.auto,
-                          size: 145,
-                          backgroundColor: Colors.white,
-                          padding: const EdgeInsets.all(8),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      SelectableText(
-                        remoteUrl,
-                        style: const TextStyle(color: Colors.white60, fontSize: 10.5, fontFamily: 'monospace'),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.orangeAccent,
-                              side: const BorderSide(color: Colors.orangeAccent),
-                            ),
-                            onPressed: () async {
-                              await widget.guestManager.rotateToken();
-                              setState(() {});
-                              widget.onGuestChanged();
-                            },
-                            icon: const Icon(Icons.refresh_rounded, size: 16),
-                            label: const Text('Kick & New QR', style: TextStyle(fontSize: 11)),
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: widget.accentColor,
-                              foregroundColor: Colors.black,
-                            ),
-                            onPressed: widget.onShowGuestQrOnTv,
-                            icon: const Icon(Icons.tv_rounded, size: 16),
-                            label: const Text('Show on TV', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              // Optional Wi-Fi Join QR (for phones without data)
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF131D33),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'LOCAL WI-FI QR (FOR GUESTS WITHOUT DATA)',
-                        style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.8),
-                      ),
-                      const SizedBox(height: 8),
-                      if (wifiQr.isNotEmpty)
-                        Center(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: QrImageView(
-                              data: wifiQr,
-                              version: QrVersions.auto,
-                              size: 105,
-                              backgroundColor: Colors.white,
-                              padding: const EdgeInsets.all(6),
-                            ),
-                          ),
-                        )
-                      else
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 16),
-                          child: Center(child: Text('Enter Wi-Fi SSID below to generate Wi-Fi QR', style: TextStyle(color: Colors.white38, fontSize: 11))),
-                        ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _wifiSsidCtrl,
-                        style: const TextStyle(color: Colors.white, fontSize: 12),
-                        decoration: const InputDecoration(
-                          labelText: 'Wi-Fi Name (SSID)',
-                          labelStyle: TextStyle(color: Colors.white54, fontSize: 11),
-                          isDense: true,
-                          filled: true,
-                          fillColor: Color(0xFF090F1D),
-                          border: OutlineInputBorder(borderSide: BorderSide.none),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _wifiPassCtrl,
-                              obscureText: true,
-                              style: const TextStyle(color: Colors.white, fontSize: 12),
-                              decoration: const InputDecoration(
-                                labelText: 'Wi-Fi Password (Optional)',
-                                labelStyle: TextStyle(color: Colors.white54, fontSize: 11),
-                                isDense: true,
-                                filled: true,
-                                fillColor: Color(0xFF090F1D),
-                                border: OutlineInputBorder(borderSide: BorderSide.none),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF1E293B),
-                              foregroundColor: widget.accentColor,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                            ),
-                            onPressed: () async {
-                              await widget.guestManager.updateWifiInfo(_wifiSsidCtrl.text, _wifiPassCtrl.text);
-                              setState(() {});
-                              widget.onGuestChanged();
-                            },
-                            child: const Text('Save', style: TextStyle(fontSize: 11)),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+          CastidoGuestQrDrawer(
+            guestManager: widget.guestManager,
+            serverIp: widget.serverIp,
+            serverPort: widget.serverPort,
+            accentColor: widget.accentColor,
+            onGuestChanged: () {
+              setState(() {});
+              widget.onGuestChanged();
+            },
+            onShowFullTvQr: widget.onShowGuestQrOnTv,
           ),
           const SizedBox(height: 16),
         ],
@@ -1182,14 +1071,42 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                       const SizedBox(height: 4),
                       Text('Expires in ${pairing.remainingSeconds}s', style: const TextStyle(color: Colors.amber, fontSize: 11)),
                       const SizedBox(height: 10),
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent, side: const BorderSide(color: Colors.redAccent)),
-                        onPressed: () {
-                          pm.cancelPairingWindow();
-                          _pairCountdownTimer?.cancel();
-                          setState(() {});
-                        },
-                        child: const Text('Cancel Pairing'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black),
+                            onPressed: widget.onShowPairingQrOnTv,
+                            icon: const Icon(Icons.tv_rounded, size: 15),
+                            label: const Text('Show on TV', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                          ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(foregroundColor: widget.accentColor, side: BorderSide(color: widget.accentColor)),
+                            onPressed: () async {
+                              final uri = pm.buildPairingQrPayload(widget.serverIp, widget.serverPort);
+                              if (uri.isNotEmpty) {
+                                await Clipboard.setData(ClipboardData(text: uri));
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(backgroundColor: const Color(0xFF0F172A), content: Text('Pairing URI copied!', style: TextStyle(color: widget.accentColor))),
+                                  );
+                                }
+                              }
+                            },
+                            icon: const Icon(Icons.copy_rounded, size: 15),
+                            label: const Text('Copy Pairing URI', style: TextStyle(fontSize: 11)),
+                          ),
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent, side: const BorderSide(color: Colors.redAccent)),
+                            onPressed: () {
+                              pm.cancelPairingWindow();
+                              _pairCountdownTimer?.cancel();
+                              setState(() {});
+                            },
+                            child: const Text('Cancel', style: TextStyle(fontSize: 11)),
+                          ),
+                        ],
                       ),
                     ] else
                       ElevatedButton.icon(
