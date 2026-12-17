@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'app_paths.dart';
 import 'castido_logger.dart';
+import 'guest_manager.dart';
 import 'security_guard.dart';
 import 'theme_installer.dart';
 import 'theme_vault.dart';
-import 'guest_manager.dart';
 
 class CastidoDevServer {
   HttpServer? _server;
@@ -15,6 +16,7 @@ class CastidoDevServer {
   final CastidoGuestManager guestManager;
 
   final Map<String, dynamic> Function() getStatus;
+  final Map<String, String> Function() getActiveThemeInfo;
   final Future<String?> Function(String rawJson) onApplyThemeJson;
   final Future<bool> Function(String presetFile) onApplyPreset;
   final Future<void> Function(String url) onApplyWallpaperUrl;
@@ -27,6 +29,7 @@ class CastidoDevServer {
     required this.adminToken,
     required this.guestManager,
     required this.getStatus,
+    required this.getActiveThemeInfo,
     required this.onApplyThemeJson,
     required this.onApplyPreset,
     required this.onApplyWallpaperUrl,
@@ -40,9 +43,7 @@ class CastidoDevServer {
     try {
       _server = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: true);
       _server!.listen(_handleRequest);
-    } catch (_) {
-      // Port already in use or permission issue
-    }
+    } catch (_) {}
   }
 
   Future<String> _findLocalIp() async {
@@ -66,6 +67,121 @@ class CastidoDevServer {
     res.headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Castido-Admin-Token, X-Castido-Guest-Token');
   }
 
+  void _addGuestCsp(HttpResponse res) {
+    res.headers.set(
+      'Content-Security-Policy',
+      "default-src 'self' 'unsafe-inline' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:; frame-ancestors 'none';",
+    );
+  }
+
+  bool _isAdminAuthorized(HttpRequest req) {
+    if (adminToken.isEmpty) return false;
+    final hdr = req.headers.value('x-castido-admin-token') ?? req.uri.queryParameters['admin_token'] ?? '';
+    return hdr == adminToken;
+  }
+
+  Future<void> _sendForbiddenAdmin(HttpResponse res) async {
+    res.statusCode = HttpStatus.forbidden;
+    res.headers.contentType = ContentType.json;
+    res.write(jsonEncode({'ok': false, 'error': 'Admin token required'}));
+  }
+
+  static const String _guestSdkJs = r'''
+(function () {
+  const params = new URLSearchParams(window.location.search);
+  let token = params.get('token');
+  if (token) {
+    localStorage.setItem('castido_guest_token', token);
+    history.replaceState({}, document.title, window.location.pathname);
+  } else {
+    token = localStorage.getItem('castido_guest_token') || '';
+  }
+
+  function hdrs() {
+    return { 'Content-Type': 'application/json', 'X-Castido-Guest-Token': token };
+  }
+
+  const listeners = [];
+  let lastStatus = null;
+
+  async function refreshStatus() {
+    if (!token) {
+      const err = { ok: false, error: 'No Guest Token' };
+      lastStatus = err;
+      listeners.forEach(fn => fn(err));
+      return err;
+    }
+    try {
+      const r = await fetch('/api/guest/status?token=' + encodeURIComponent(token));
+      const d = await r.json();
+      lastStatus = d;
+      listeners.forEach(fn => fn(d));
+      return d;
+    } catch (e) {
+      const err = { ok: false, error: 'TV Offline' };
+      lastStatus = err;
+      listeners.forEach(fn => fn(err));
+      return err;
+    }
+  }
+
+  window.CastidoGuest = {
+    getToken: () => token,
+    getStatus: refreshStatus,
+    onStatus: (fn) => {
+      listeners.push(fn);
+      if (lastStatus) fn(lastStatus);
+    },
+    nav: async (dir) => {
+      const r = await fetch('/api/guest/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: dir }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    vol: async (act) => {
+      const r = await fetch('/api/guest/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: act }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    typeText: async (text) => {
+      const r = await fetch('/api/guest/keyboard', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'text', value: text }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    backspace: async () => {
+      const r = await fetch('/api/guest/keyboard', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'backspace', value: '' }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    enter: async () => {
+      const r = await fetch('/api/guest/keyboard', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'enter', value: '' }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    sendExternal: async (text) => {
+      const r = await fetch('/api/guest/keyboard', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'send', value: text }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    clearText: async () => {
+      const r = await fetch('/api/guest/keyboard', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'clear', value: '' }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    switchTheme: async (id) => {
+      const r = await fetch('/api/guest/preset', { method: 'POST', headers: hdrs(), body: JSON.stringify({ id: id }) });
+      return r.json();
+    },
+    setWallpaper: async (url) => {
+      const r = await fetch('/api/guest/wallpaper', { method: 'POST', headers: hdrs(), body: JSON.stringify({ url: url }) });
+      return r.json();
+    }
+  };
+
+  refreshStatus();
+  setInterval(refreshStatus, 5000);
+})();
+''';
+
   Future<void> _handleRequest(HttpRequest req) async {
     final res = req.response;
     _addCors(res);
@@ -80,14 +196,68 @@ class CastidoDevServer {
     CastidoLogger.info('HTTP ${req.method} $path');
 
     try {
-      if (req.method == 'GET' && path == '/guest') {
-        final guestFile = File(resolveCastidoPath('web_portal/guest.html'));
-        if (await guestFile.exists()) {
+      if (req.method == 'GET' && path == '/guest_sdk.js') {
+        _addGuestCsp(res);
+        res.headers.contentType = ContentType('application', 'javascript', charset: 'utf-8');
+        res.write(_guestSdkJs);
+      } else if (req.method == 'GET' && path == '/guest') {
+        _addGuestCsp(res);
+        final info = getActiveThemeInfo();
+        final baseDir = info['baseDir'] ?? '';
+        final guestPage = info['guestPage'] ?? 'guest_portal.html';
+        File? customFile;
+        if (baseDir.isNotEmpty &&
+            guestPage.isNotEmpty &&
+            !guestPage.contains('..') &&
+            !guestPage.startsWith('/')) {
+          final candidate = File('$baseDir${Platform.pathSeparator}$guestPage');
+          if (await candidate.exists()) {
+            customFile = candidate;
+          }
+        }
+
+        final targetFile = customFile ?? File(resolveCastidoPath('web_portal/guest.html'));
+        if (await targetFile.exists()) {
+          String html = await targetFile.readAsString();
+          if (customFile != null && !html.contains('/guest_sdk.js')) {
+            if (html.contains('</body>')) {
+              html = html.replaceFirst('</body>', '<script src="/guest_sdk.js"></script></body>');
+            } else {
+              html = '$html<script src="/guest_sdk.js"></script>';
+            }
+          }
           res.headers.contentType = ContentType.html;
-          res.write(await guestFile.readAsString());
+          res.write(html);
         } else {
           res.statusCode = HttpStatus.notFound;
           res.write('guest.html not found');
+        }
+      } else if (req.method == 'GET' && path.startsWith('/guest_assets/')) {
+        _addGuestCsp(res);
+        final rel = path.substring('/guest_assets/'.length);
+        final info = getActiveThemeInfo();
+        final baseDir = info['baseDir'] ?? '';
+        if (baseDir.isEmpty || rel.isEmpty || rel.contains('..') || rel.startsWith('/')) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write('Forbidden');
+        } else {
+          final f = File('$baseDir${Platform.pathSeparator}$rel');
+          final lower = rel.toLowerCase();
+          final okExt = lower.endsWith('.css') ||
+              lower.endsWith('.png') ||
+              lower.endsWith('.jpg') ||
+              lower.endsWith('.jpeg') ||
+              lower.endsWith('.webp');
+          if (!okExt || !await f.exists()) {
+            res.statusCode = HttpStatus.notFound;
+            res.write('Not Found');
+          } else {
+            if (lower.endsWith('.css')) res.headers.contentType = ContentType('text', 'css', charset: 'utf-8');
+            if (lower.endsWith('.png')) res.headers.contentType = ContentType('image', 'png');
+            if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) res.headers.contentType = ContentType('image', 'jpeg');
+            if (lower.endsWith('.webp')) res.headers.contentType = ContentType('image', 'webp');
+            await res.addStream(f.openRead());
+          }
         }
       } else if (req.method == 'GET' && path == '/api/guest/status') {
         res.headers.contentType = ContentType.json;
@@ -105,10 +275,10 @@ class CastidoDevServer {
             'themeName': getStatus()['themeName'],
             'permissions': {
               'allowDpad': cfg.allowDpad,
+              'allowKeyboard': cfg.allowKeyboard,
               'allowVolume': cfg.allowVolume,
               'allowThemes': cfg.allowThemes,
               'allowWallpaper': cfg.allowWallpaper,
-              'allowKeyboard': cfg.allowKeyboard,
             },
             'themes': themes,
           }));
@@ -221,10 +391,8 @@ class CastidoDevServer {
         res.write(jsonEncode({'presets': files}));
       } else if (req.method == 'POST' && path == '/api/theme/install') {
         res.headers.contentType = ContentType.json;
-        final tokenHdr = req.headers.value('x-castido-admin-token') ?? '';
-        if (adminToken.isEmpty || tokenHdr != adminToken) {
-          res.statusCode = HttpStatus.forbidden;
-          res.write(jsonEncode({'ok': false, 'error': 'Admin token required'}));
+        if (!_isAdminAuthorized(req)) {
+          await _sendForbiddenAdmin(res);
         } else {
           final budget = await CastidoThemeInstaller.computeDynamicBudget();
           final tmpZip = File('${CastidoThemeVault.vaultRoot}/.upload_${DateTime.now().millisecondsSinceEpoch}.zip');
@@ -272,70 +440,93 @@ class CastidoDevServer {
           }
         }
       } else if (req.method == 'POST' && path == '/api/script') {
-        final body = await utf8.decoder.bind(req).join();
-        final data = jsonDecode(body);
-        final fileName = (data['file'] ?? '').toString().trim();
-        final code = (data['code'] ?? '').toString();
         res.headers.contentType = ContentType.json;
-        if (!RegExp(r'^[a-zA-Z0-9_\-]+\.dart$').hasMatch(fileName)) {
-          res.statusCode = HttpStatus.badRequest;
-          res.write(jsonEncode({'ok': false, 'error': 'Invalid script filename (use name.dart)'}));
+        if (!_isAdminAuthorized(req)) {
+          await _sendForbiddenAdmin(res);
         } else {
-          final report = CastidoSecurityGuard.scanScript(code);
-          if (!report.isSafe) {
-            res.statusCode = HttpStatus.forbidden;
-            res.write(jsonEncode({'ok': false, 'error': report.violations.join('; ')}));
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          final fileName = (data['file'] ?? '').toString().trim();
+          final code = (data['code'] ?? '').toString();
+          if (!RegExp(r'^[a-zA-Z0-9_\-]+\.dart$').hasMatch(fileName)) {
+            res.statusCode = HttpStatus.badRequest;
+            res.write(jsonEncode({'ok': false, 'error': 'Invalid script filename (use name.dart)'}));
           } else {
-            final dir = Directory(resolveCastidoPath('scripts'));
-            if (!await dir.exists()) await dir.create(recursive: true);
-            await File(resolveCastidoPath('scripts/$fileName')).writeAsString(code);
-            CastidoLogger.success('Script saved via API: scripts/$fileName');
-            if (data['reload'] == true) onAction('reload', null);
-            res.write(jsonEncode({'ok': true, 'path': 'scripts/$fileName'}));
+            final report = CastidoSecurityGuard.scanScript(code);
+            if (!report.isSafe) {
+              res.statusCode = HttpStatus.forbidden;
+              res.write(jsonEncode({'ok': false, 'error': report.violations.join('; ')}));
+            } else {
+              final dir = Directory(resolveCastidoPath('scripts'));
+              if (!await dir.exists()) await dir.create(recursive: true);
+              await File(resolveCastidoPath('scripts/$fileName')).writeAsString(code);
+              CastidoLogger.success('Script saved via API: scripts/$fileName');
+              if (data['reload'] == true) onAction('reload', null);
+              res.write(jsonEncode({'ok': true, 'path': 'scripts/$fileName'}));
+            }
           }
         }
       } else if (req.method == 'POST' && path == '/api/theme') {
-        final body = await utf8.decoder.bind(req).join();
-        final err = await onApplyThemeJson(body);
         res.headers.contentType = ContentType.json;
-        if (err == null) {
-          res.write(jsonEncode({'ok': true}));
+        if (!_isAdminAuthorized(req)) {
+          await _sendForbiddenAdmin(res);
         } else {
-          res.statusCode = HttpStatus.badRequest;
-          res.write(jsonEncode({'ok': false, 'error': err}));
+          final body = await utf8.decoder.bind(req).join();
+          final err = await onApplyThemeJson(body);
+          if (err == null) {
+            res.write(jsonEncode({'ok': true}));
+          } else {
+            res.statusCode = HttpStatus.badRequest;
+            res.write(jsonEncode({'ok': false, 'error': err}));
+          }
         }
       } else if (req.method == 'POST' && path == '/api/preset') {
-        final body = await utf8.decoder.bind(req).join();
-        final data = jsonDecode(body);
-        final ok = await onApplyPreset(data['file'] ?? '');
         res.headers.contentType = ContentType.json;
-        res.write(jsonEncode({'ok': ok}));
+        if (!_isAdminAuthorized(req)) {
+          await _sendForbiddenAdmin(res);
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          final ok = await onApplyPreset(data['file'] ?? '');
+          res.write(jsonEncode({'ok': ok}));
+        }
       } else if (req.method == 'POST' && path == '/api/wallpaper') {
-        final body = await utf8.decoder.bind(req).join();
-        final data = jsonDecode(body);
-        await onApplyWallpaperUrl(data['url'] ?? '');
         res.headers.contentType = ContentType.json;
-        res.write(jsonEncode({'ok': true}));
+        if (!_isAdminAuthorized(req)) {
+          await _sendForbiddenAdmin(res);
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          await onApplyWallpaperUrl(data['url'] ?? '');
+          res.write(jsonEncode({'ok': true}));
+        }
       } else if (req.method == 'POST' && path == '/api/wallpaper/upload') {
-        final bytes = await req.fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
-        await onUploadWallpaperBytes(bytes);
         res.headers.contentType = ContentType.json;
-        res.write(jsonEncode({'ok': true}));
+        if (!_isAdminAuthorized(req)) {
+          await _sendForbiddenAdmin(res);
+        } else {
+          final bytes = await req.fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
+          await onUploadWallpaperBytes(bytes);
+          res.write(jsonEncode({'ok': true}));
+        }
       } else if (req.method == 'POST' && path == '/api/action') {
-        final body = await utf8.decoder.bind(req).join();
-        final data = jsonDecode(body);
-        onAction(data['action']?.toString(), data['command']?.toString());
         res.headers.contentType = ContentType.json;
-        res.write(jsonEncode({'ok': true}));
+        if (!_isAdminAuthorized(req)) {
+          await _sendForbiddenAdmin(res);
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          onAction(data['action']?.toString(), data['command']?.toString());
+          res.write(jsonEncode({'ok': true}));
+        }
       } else if (req.method == 'GET' && (path == '/' || path == '/index.html')) {
-        // Serve External Editable Guest Web Portal (No Flutter Recompile Needed!)
         final htmlFile = File(resolveCastidoPath('web_portal/index.html'));
         if (await htmlFile.exists()) {
           res.headers.contentType = ContentType.html;
           res.write(await htmlFile.readAsString());
         } else {
           res.statusCode = HttpStatus.notFound;
-          res.write('Castido Dev API is running on :$port. Place web_portal/index.html to enable Guest Web UI.');
+          res.write('Castido Dev API is running on :$port.');
         }
       } else {
         res.statusCode = HttpStatus.notFound;

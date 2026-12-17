@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Castido 2.0 Guest & Dev Portal</title>
+<title>Castido 2.0 Admin Dev Portal</title>
 <style>
   body { background: #050811; color: #f8fafc; font-family: system-ui, sans-serif; margin: 0; padding: 20px; text-align: center; }
   h2 { color: #00E5FF; letter-spacing: 2px; margin-bottom: 4px; }
@@ -19,7 +19,13 @@
 </head>
 <body>
   <h2>CASTIDO 2.0</h2>
-  <div class="sub">GUEST REMOTE & DEV PORT (:2026)</div>
+  <div class="sub">ADMIN DEV PORTAL (:2026)</div>
+
+  <div class="card">
+    <div style="font-size:12px; color:#94a3b8;">ADMIN TOKEN (From TV Control Center)</div>
+    <input id="admTok" type="password" placeholder="Paste Admin Token here" oninput="saveTok(this.value)">
+    <div id="authMsg" style="font-size:11px; color:#f59e0b;"></div>
+  </div>
 
   <div class="card">
     <div class="dpad">
@@ -44,7 +50,7 @@
   </div>
 
   <div class="card">
-    <div style="font-size:12px; color:#94a3b8;">WALLPAPER (URL or Photo)</div>
+    <div style="font-size:12px; color:#94a3b8;">WALLPAPER (URL)</div>
     <input id="wpUrl" placeholder="https://... image link">
     <button onclick="pushWp()">Set Wallpaper URL</button>
   </div>
@@ -57,8 +63,23 @@
   </div>
 
 <script>
+const tokEl = document.getElementById('admTok');
+tokEl.value = localStorage.getItem('castido_admin_token') || '';
+function saveTok(v) { localStorage.setItem('castido_admin_token', v.trim()); document.getElementById('authMsg').textContent = ''; }
+function hdrs() { return { 'Content-Type': 'application/json', 'X-Castido-Admin-Token': (tokEl.value || '').trim() }; }
+function checkAuth(r) {
+  if (r.status === 403) {
+    document.getElementById('authMsg').textContent = '🔒 Invalid or missing Admin Token!';
+    return false;
+  }
+  document.getElementById('authMsg').textContent = '✅ Admin Authenticated';
+  document.getElementById('authMsg').style.color = '#38ef7d';
+  return true;
+}
+
 async function act(a) {
-  await fetch('/api/action', { method: 'POST', body: JSON.stringify({ action: a }) });
+  const r = await fetch('/api/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: a }) });
+  checkAuth(r);
 }
 async function loadPresets() {
   const r = await fetch('/api/themes');
@@ -68,18 +89,22 @@ async function loadPresets() {
   (d.presets || []).forEach(p => {
     const b = document.createElement('button');
     b.textContent = p.replace('.json', '');
-    b.onclick = () => fetch('/api/preset', { method: 'POST', body: JSON.stringify({ file: p }) });
+    b.onclick = async () => {
+      const pr = await fetch('/api/preset', { method: 'POST', headers: hdrs(), body: JSON.stringify({ file: p }) });
+      checkAuth(pr);
+    };
     box.appendChild(b);
   });
 }
 async function pushWp() {
   const u = document.getElementById('wpUrl').value;
-  await fetch('/api/wallpaper', { method: 'POST', body: JSON.stringify({ url: u }) });
-  document.getElementById('msg').textContent = 'Wallpaper sent!';
+  const r = await fetch('/api/wallpaper', { method: 'POST', headers: hdrs(), body: JSON.stringify({ url: u }) });
+  if (checkAuth(r)) document.getElementById('msg').textContent = 'Wallpaper sent!';
 }
 async function pushJson() {
   const raw = document.getElementById('jsonBox').value;
-  const r = await fetch('/api/theme', { method: 'POST', body: raw });
+  const r = await fetch('/api/theme', { method: 'POST', headers: hdrs(), body: raw });
+  if (!checkAuth(r)) return;
   const d = await r.json();
   document.getElementById('msg').textContent = d.ok ? 'Applied to TV!' : ('Error: ' + d.error);
 }

@@ -49,6 +49,8 @@ class CastidoThemeInstaller {
     '.wav',
     '.ogg',
     '.m4a',
+    '.html',
+    '.css',
   };
 
   /// Reads real MemAvailable directly from Linux kernel /proc/meminfo & disk space via df

@@ -94,6 +94,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   bool _bgVideoHwAccel = false;
   late final CastidoAudioEngine _audioEngine;
   String _activeThemeId = "default";
+  String _activeGuestPage = "guest_portal.html";
   String _activeThemeBaseDir = "";
   bool _activeThemeIsBuiltIn = true;
   String _startupSoundUrl = "";
@@ -162,6 +163,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   void _startDevServer() {
     _devServer = CastidoDevServer(
       port: 2026,
+      getActiveThemeInfo: () => {'baseDir': _activeThemeBaseDir, 'guestPage': _activeGuestPage},
       getStatus: () => {
         'status': 'ok',
         'mode': _engineMode,
@@ -397,6 +399,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
             }
           }
           _themeSettingsSchema = parsedSchema;
+          final rawGp = (data['guestPage'] ?? 'guest_portal.html').toString().trim();
+          _activeGuestPage = (rawGp.isNotEmpty && !rawGp.contains('..') && !rawGp.startsWith('/'))
+              ? rawGp
+              : 'guest_portal.html';
           _userPrefs = CastidoThemeVault.loadUserPrefs(_activeThemeId);
           _themeAudioMuted = _userPrefs['_sys_audio_muted'] == true;
           _themeVideoPaused = _userPrefs['_sys_video_paused'] == true;
