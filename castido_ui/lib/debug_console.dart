@@ -1236,8 +1236,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                         padding: EdgeInsets.symmetric(vertical: 28),
                         child: Center(
                           child: Text(
-                            'No devices paired yet.
-Click "Pair Device" above to connect.',
+                            'No devices paired yet.\nClick "Pair Device" above to connect.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: Colors.white38, fontSize: 11.5),
                           ),

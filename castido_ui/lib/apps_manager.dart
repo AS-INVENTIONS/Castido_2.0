@@ -239,8 +239,7 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
       if (path.isEmpty) return;
 
       setState(() => _busy = true);
-      final safe = path.replaceAll("'", "'\\"'\\"'");
-      final res = await Process.run('pkexec', ['apt-get', 'install', '-y', safe]);
+      final res = await Process.run('pkexec', ['apt-get', 'install', '-y', path]);
       if (mounted) {
         setState(() => _busy = false);
         _reload();
