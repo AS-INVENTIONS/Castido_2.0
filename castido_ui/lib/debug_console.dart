@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_paths.dart';
 import 'castido_logger.dart';
+import 'theme_vault.dart';
 
 class CastidoDebugConsole extends StatefulWidget {
   final String serverIp;
   final int serverPort;
+  final String activeThemeId;
   final String currentThemeName;
   final String? lastError;
   final Color accentColor;
@@ -16,12 +18,22 @@ class CastidoDebugConsole extends StatefulWidget {
   final double wallpaperAlignY;
   final double wallpaperZoom;
   final bool showLiveLogs;
+  final bool hasThemeAudio;
+  final bool hasThemeVideo;
+  final bool themeAudioMuted;
+  final bool themeVideoPaused;
+  final List<Map<String, dynamic>> themeSettingsSchema;
+  final Map<String, dynamic> userPrefs;
   final VoidCallback onClose;
   final VoidCallback onReload;
-  final Future<void> Function(String presetFile) onSelectPreset;
+  final Future<void> Function(CastidoThemeEntry entry) onActivateTheme;
+  final Future<void> Function(CastidoThemeEntry entry) onDeleteTheme;
   final Future<void> Function(String url) onSetWallpaperUrl;
   final Future<void> Function(String fit, double alignX, double alignY, double zoom) onUpdateWallpaperAdjust;
   final Future<void> Function() onClearWallpaper;
+  final ValueChanged<bool> onToggleThemeAudioMute;
+  final ValueChanged<bool> onToggleThemeVideoPause;
+  final void Function(String key, dynamic value) onUpdateCustomPref;
   final VoidCallback onToggleLiveLogs;
   final void Function(String cmd) onRunSystemTool;
   final void Function(String action) onSystemAction;
@@ -30,6 +42,7 @@ class CastidoDebugConsole extends StatefulWidget {
     super.key,
     required this.serverIp,
     required this.serverPort,
+    required this.activeThemeId,
     required this.currentThemeName,
     required this.lastError,
     required this.accentColor,
@@ -39,12 +52,22 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.wallpaperAlignY,
     required this.wallpaperZoom,
     required this.showLiveLogs,
+    required this.hasThemeAudio,
+    required this.hasThemeVideo,
+    required this.themeAudioMuted,
+    required this.themeVideoPaused,
+    required this.themeSettingsSchema,
+    required this.userPrefs,
     required this.onClose,
     required this.onReload,
-    required this.onSelectPreset,
+    required this.onActivateTheme,
+    required this.onDeleteTheme,
     required this.onSetWallpaperUrl,
     required this.onUpdateWallpaperAdjust,
     required this.onClearWallpaper,
+    required this.onToggleThemeAudioMute,
+    required this.onToggleThemeVideoPause,
+    required this.onUpdateCustomPref,
     required this.onToggleLiveLogs,
     required this.onRunSystemTool,
     required this.onSystemAction,
@@ -56,31 +79,22 @@ class CastidoDebugConsole extends StatefulWidget {
 
 class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   final TextEditingController _wallpaperCtrl = TextEditingController();
-  List<String> _presets = [];
-  bool _showLogsTab = false;
-  bool _copied = false;
   final ScrollController _logScrollCtrl = ScrollController();
+  List<CastidoThemeEntry> _themes = [];
+  String _activeTab = 'console'; // 'console' | 'ui_manager' | 'settings' | 'logs'
+  bool _copied = false;
 
   @override
   void initState() {
     super.initState();
     _wallpaperCtrl.text = widget.activeWallpaperPath;
-    _scanPresets();
+    _scanThemes();
   }
 
-  void _scanPresets() {
-    final dir = Directory(resolveCastidoPath('themes'));
-    if (dir.existsSync()) {
-      setState(() {
-        _presets = dir
-            .listSync()
-            .whereType<File>()
-            .where((f) => f.path.endsWith('.json'))
-            .map((f) => f.uri.pathSegments.last)
-            .toList()
-          ..sort();
-      });
-    }
+  void _scanThemes() {
+    setState(() {
+      _themes = CastidoThemeVault.scanAll();
+    });
   }
 
   @override
@@ -286,16 +300,715 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     );
   }
 
+  Widget _tabButton(String id, IconData icon, String label) {
+    final active = _activeTab == id;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () {
+          if (id == 'ui_manager') _scanThemes();
+          setState(() => _activeTab = id);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: active ? widget.accentColor.withOpacity(0.22) : const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: active ? widget.accentColor : Colors.white12,
+              width: active ? 1.4 : 1.0,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: active ? widget.accentColor : Colors.white60),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: active ? widget.accentColor : Colors.white70,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUiManagerTab() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'INSTALLED THEMES & PRESETS (${_themes.length})',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
+            ),
+            TextButton.icon(
+              onPressed: _scanThemes,
+              icon: Icon(Icons.refresh_rounded, size: 16, color: widget.accentColor),
+              label: Text('Refresh', style: TextStyle(color: widget.accentColor, fontSize: 12)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (_themes.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('No themes found.', style: TextStyle(color: Colors.white38))),
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 14,
+              mainAxisSpacing: 14,
+              childAspectRatio: 1.42,
+            ),
+            itemCount: _themes.length,
+            itemBuilder: (context, idx) {
+              final entry = _themes[idx];
+              final isActive = entry.id == widget.activeThemeId || entry.name == widget.currentThemeName;
+              final hasPreview = entry.previewImagePath.isNotEmpty && File(entry.previewImagePath).existsSync();
+
+              return Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF131D33),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isActive ? widget.accentColor : Colors.white12,
+                    width: isActive ? 2.0 : 1.0,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Preview area
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (hasPreview)
+                              Image.file(File(entry.previewImagePath), fit: BoxFit.cover)
+                            else
+                              Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: entry.bgColors.length >= 2
+                                        ? entry.bgColors
+                                        : [entry.bgColors.first, const Color(0xFF020617)],
+                                  ),
+                                ),
+                                child: Center(
+                                  child: Icon(
+                                    entry.mode == 'eval' ? Icons.auto_awesome_rounded : Icons.palette_rounded,
+                                    size: 32,
+                                    color: entry.accentColor.withOpacity(0.85),
+                                  ),
+                                ),
+                              ),
+                            Positioned(
+                              top: 8,
+                              left: 8,
+                              child: Row(
+                                children: [
+                                  _miniBadge(entry.mode.toUpperCase(), entry.accentColor),
+                                  if (entry.hasVideo) ...[
+                                    const SizedBox(width: 4),
+                                    _miniBadge('VIDEO', const Color(0xFFFFB703)),
+                                  ],
+                                  if (entry.hasAudio) ...[
+                                    const SizedBox(width: 4),
+                                    _miniBadge('AUDIO', const Color(0xFF38EF7D)),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (isActive)
+                              Positioned(
+                                top: 8,
+                                right: 8,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: widget.accentColor,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Text(
+                                    'ACTIVE',
+                                    style: TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.w900),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  entry.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                                Text(
+                                  entry.isBuiltIn ? 'Built-in Preset' : 'Installed Vault Theme',
+                                  style: const TextStyle(color: Colors.white38, fontSize: 10),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!entry.isBuiltIn && !isActive)
+                            IconButton(
+                              tooltip: 'Uninstall Theme',
+                              onPressed: () async {
+                                await widget.onDeleteTheme(entry);
+                                _scanThemes();
+                              },
+                              icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                            ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: isActive ? const Color(0xFF1E293B) : widget.accentColor,
+                              foregroundColor: isActive ? Colors.white60 : Colors.black,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            ),
+                            onPressed: () => widget.onActivateTheme(entry),
+                            child: Text(isActive ? 'Reload' : 'Apply', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _miniBadge(String txt, Color col) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.70),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: col.withOpacity(0.7), width: 0.8),
+      ),
+      child: Text(txt, style: TextStyle(color: col, fontSize: 9, fontWeight: FontWeight.bold)),
+    );
+  }
+
+  Widget _buildSettingsTab() {
+    final bool hasAnySystem = widget.hasThemeAudio || widget.hasThemeVideo;
+    final bool hasDesignerSettings = widget.themeSettingsSchema.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!hasAnySystem && !hasDesignerSettings)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: const Color(0xFF131D33),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: const Column(
+              children: [
+                Icon(Icons.tune_rounded, color: Colors.white38, size: 36),
+                SizedBox(height: 10),
+                Text(
+                  'No configurable audio, video, or custom settings in this active theme.',
+                  style: TextStyle(color: Colors.white54, fontSize: 13),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        if (hasAnySystem) ...[
+          const Text(
+            'ACTIVE MEDIA & SYSTEM ESSENTIALS',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFF131D33),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: Column(
+              children: [
+                if (widget.hasThemeAudio)
+                  SwitchListTile(
+                    activeColor: widget.accentColor,
+                    secondary: Icon(
+                      widget.themeAudioMuted ? Icons.music_off_rounded : Icons.music_note_rounded,
+                      color: widget.accentColor,
+                    ),
+                    title: const Text('Mute Theme Audio (Startup & Ambient)', style: TextStyle(color: Colors.white, fontSize: 13)),
+                    subtitle: const Text('Silence background & startup audio for this theme', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                    value: widget.themeAudioMuted,
+                    onChanged: widget.onToggleThemeAudioMute,
+                  ),
+                if (widget.hasThemeVideo)
+                  SwitchListTile(
+                    activeColor: widget.accentColor,
+                    secondary: Icon(
+                      widget.themeVideoPaused ? Icons.pause_circle_outline_rounded : Icons.play_circle_outline_rounded,
+                      color: widget.accentColor,
+                    ),
+                    title: const Text('Pause Theme Video', style: TextStyle(color: Colors.white, fontSize: 13)),
+                    subtitle: const Text('Freeze video wallpaper / overlay frames', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                    value: widget.themeVideoPaused,
+                    onChanged: widget.onToggleThemeVideoPause,
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
+        if (hasDesignerSettings) ...[
+          const Text(
+            'THEME DESIGNER CONFIGURATION',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF131D33),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: Column(
+              children: widget.themeSettingsSchema.map((item) {
+                final String key = (item['key'] ?? '').toString();
+                final String label = (item['label'] ?? key).toString();
+                final String type = (item['type'] ?? 'toggle').toString();
+                final dynamic currentVal = widget.userPrefs.containsKey(key)
+                    ? widget.userPrefs[key]
+                    : item['default'];
+
+                if (type == 'slider') {
+                  final double minV = (item['min'] as num?)?.toDouble() ?? 0.0;
+                  final double maxV = (item['max'] as num?)?.toDouble() ?? 1.0;
+                  final double v = ((currentVal as num?)?.toDouble() ?? minV).clamp(minV, maxV);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(label, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                            Text(v.toStringAsFixed(2), style: TextStyle(color: widget.accentColor, fontSize: 12, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                        Slider(
+                          value: v,
+                          min: minV,
+                          max: maxV,
+                          activeColor: widget.accentColor,
+                          onChanged: (nv) => widget.onUpdateCustomPref(key, nv),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                if (type == 'select' && item['options'] is List) {
+                  final opts = (item['options'] as List).map((e) => e.toString()).toList();
+                  final String sel = (currentVal ?? (opts.isNotEmpty ? opts.first : '')).toString();
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: opts.map((o) {
+                            final active = o == sel;
+                            return ChoiceChip(
+                              label: Text(o),
+                              selected: active,
+                              selectedColor: widget.accentColor,
+                              backgroundColor: const Color(0xFF1E293B),
+                              labelStyle: TextStyle(color: active ? Colors.black : Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                              onSelected: (_) => widget.onUpdateCustomPref(key, o),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                // Default: toggle
+                final bool bVal = currentVal == true;
+                return SwitchListTile(
+                  activeColor: widget.accentColor,
+                  title: Text(label, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                  value: bVal,
+                  onChanged: (nv) => widget.onUpdateCustomPref(key, nv),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildLogsTab() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'SYSTEM & EVAL LIVE LOGS',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
+            ),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _copied ? const Color(0xFF38EF7D) : widget.accentColor,
+                    side: BorderSide(color: _copied ? const Color(0xFF38EF7D) : widget.accentColor.withOpacity(0.5)),
+                  ),
+                  onPressed: () async {
+                    final txt = CastidoLogger.exportText();
+                    if (txt.isEmpty) return;
+                    await Clipboard.setData(ClipboardData(text: txt));
+                    if (mounted) {
+                      setState(() => _copied = true);
+                      Future.delayed(const Duration(seconds: 2), () {
+                        if (mounted) setState(() => _copied = false);
+                      });
+                    }
+                  },
+                  icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded, size: 16),
+                  label: Text(_copied ? 'Copied!' : 'Copy All'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white70,
+                    side: const BorderSide(color: Colors.white24),
+                  ),
+                  onPressed: CastidoLogger.clear,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                  label: const Text('Clear'),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: widget.accentColor,
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: widget.onToggleLiveLogs,
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  label: const Text('Float Mode', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Container(
+          height: 310,
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF050912),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: ValueListenableBuilder<List<CastidoLogEntry>>(
+            valueListenable: CastidoLogger.logs,
+            builder: (context, entries, _) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (_logScrollCtrl.hasClients) {
+                  _logScrollCtrl.jumpTo(_logScrollCtrl.position.maxScrollExtent);
+                }
+              });
+              if (entries.isEmpty) {
+                return const Center(
+                  child: Text('No logs yet.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+                );
+              }
+              return ListView.builder(
+                controller: _logScrollCtrl,
+                itemCount: entries.length,
+                itemBuilder: (context, i) {
+                  final e = entries[i];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: SelectableText.rich(
+                      TextSpan(
+                        style: const TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.35),
+                        children: [
+                          TextSpan(text: '[${e.time}] ', style: const TextStyle(color: Colors.white38)),
+                          TextSpan(
+                            text: e.message,
+                            style: TextStyle(color: CastidoLogger.levelColor(e.level, widget.accentColor)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildConsoleTab() {
+    final bool hasWp = widget.activeWallpaperPath.isNotEmpty || _wallpaperCtrl.text.trim().isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'NETWORK DEV PORT & GUEST WEB REMOTE',
+                    style: TextStyle(fontSize: 11, color: Colors.white54, letterSpacing: 1.2),
+                  ),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    'http://${widget.serverIp}:${widget.serverPort}',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: widget.accentColor,
+                    ),
+                  ),
+                ],
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: widget.accentColor.withOpacity(0.2),
+                  foregroundColor: widget.accentColor,
+                ),
+                onPressed: widget.onReload,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Reload JSON'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        if (widget.lastError != null && widget.lastError!.isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.redAccent.withOpacity(0.15),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.redAccent),
+            ),
+            child: Text(
+              'JSON Error: ${widget.lastError}',
+              style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+            ),
+          ),
+
+        const Text(
+          'WALLPAPER MANAGER (Browse / Link / Adjust Crop)',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1E293B),
+                foregroundColor: widget.accentColor,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+              ),
+              onPressed: () async {
+                try {
+                  final result = await Process.run("zenity", [
+                    "--file-selection",
+                    "--file-filter=Images (png jpg jpeg webp) | *.png *.jpg *.jpeg *.webp"
+                  ]);
+                  if (result.exitCode == 0) {
+                    final path = result.stdout.toString().trim();
+                    if (path.isNotEmpty) {
+                      _wallpaperCtrl.text = path;
+                      await widget.onSetWallpaperUrl(path);
+                      if (mounted) _openWallpaperAdjustDialog();
+                    }
+                  }
+                } catch (_) {}
+              },
+              icon: const Icon(Icons.folder_open_rounded, size: 18),
+              label: const Text('Browse'),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _wallpaperCtrl,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: 'Paste image URL (https://...) or local file path',
+                  hintStyle: const TextStyle(color: Colors.white38),
+                  filled: true,
+                  fillColor: const Color(0xFF131D33),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: widget.accentColor,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              ),
+              onPressed: () async {
+                if (_wallpaperCtrl.text.trim().isNotEmpty) {
+                  await widget.onSetWallpaperUrl(_wallpaperCtrl.text.trim());
+                }
+              },
+              child: const Text('Apply', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(width: 6),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: widget.accentColor,
+                side: BorderSide(color: widget.accentColor.withOpacity(0.6)),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+              ),
+              onPressed: hasWp ? _openWallpaperAdjustDialog : null,
+              icon: const Icon(Icons.crop_rounded, size: 17),
+              label: const Text('Adjust'),
+            ),
+            const SizedBox(width: 6),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.redAccent,
+                side: const BorderSide(color: Colors.redAccent),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+              ),
+              onPressed: () {
+                _wallpaperCtrl.clear();
+                widget.onClearWallpaper();
+              },
+              child: const Text('Clear'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+
+        const Text(
+          'TV AUDIO & POWER (OS CONTROLS)',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            _toolButton(Icons.volume_down_rounded, 'Vol -', () => widget.onSystemAction('vol_down')),
+            _toolButton(Icons.volume_off_rounded, 'Mute', () => widget.onSystemAction('vol_mute')),
+            _toolButton(Icons.volume_up_rounded, 'Vol +', () => widget.onSystemAction('vol_up')),
+            _toolButton(Icons.restart_alt_rounded, 'Reboot', () => widget.onSystemAction('reboot')),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent.withOpacity(0.18),
+                foregroundColor: Colors.redAccent,
+                side: const BorderSide(color: Colors.redAccent),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              ),
+              onPressed: () => widget.onSystemAction('power_off'),
+              icon: const Icon(Icons.power_settings_new_rounded, size: 18),
+              label: const Text('Power Off'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+
+        const Text(
+          'HIDDEN SYSTEM TOOLS (Admin Only)',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            _toolButton(Icons.folder_open_rounded, 'File Manager', () => widget.onRunSystemTool('xdg-open "${getCastidoBaseDir()}"')),
+            _toolButton(Icons.terminal_rounded, 'Terminal', () => widget.onRunSystemTool('x-terminal-emulator || xfce4-terminal || gnome-terminal')),
+            _toolButton(Icons.wifi_rounded, 'Network / Wi-Fi', () => widget.onRunSystemTool('nm-connection-editor || x-terminal-emulator -e nmtui')),
+            _toolButton(Icons.edit_note_rounded, 'Edit theme.json', () => widget.onRunSystemTool('xdg-open "${resolveCastidoPath("theme.json")}"')),
+          ],
+        ),
+        const SizedBox(height: 14),
+        const Center(
+          child: Text(
+            'Tip: Press D (or Ctrl+D) for Console | Ctrl+L (or F11) for Live Logs | Ctrl+Q to Quit Dev',
+            style: TextStyle(color: Colors.white38, fontSize: 11),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bool hasWp = widget.activeWallpaperPath.isNotEmpty || _wallpaperCtrl.text.trim().isNotEmpty;
-
     return Container(
       color: Colors.black.withOpacity(0.75),
       child: Center(
         child: Container(
-          width: 740,
-          constraints: const BoxConstraints(maxHeight: 620),
+          width: 780,
+          constraints: const BoxConstraints(maxHeight: 650),
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
             color: const Color(0xFF0B1120),
@@ -325,7 +1038,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'CASTIDO 2.0 DEVELOPER CONSOLE',
+                              'CASTIDO 2.0 CONTROL CENTER',
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w900,
@@ -347,349 +1060,24 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                     ),
                   ],
                 ),
-                const Divider(color: Colors.white12, height: 26),
-
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF131D33),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white10),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'NETWORK DEV PORT & GUEST WEB REMOTE',
-                            style: TextStyle(fontSize: 11, color: Colors.white54, letterSpacing: 1.2),
-                          ),
-                          const SizedBox(height: 4),
-                          SelectableText(
-                            'http://${widget.serverIp}:${widget.serverPort}',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: widget.accentColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: widget.showLiveLogs ? widget.accentColor : Colors.white70,
-                              side: BorderSide(
-                                color: widget.showLiveLogs ? widget.accentColor : Colors.white24,
-                              ),
-                            ),
-                            onPressed: () => setState(() => _showLogsTab = !_showLogsTab),
-                            icon: const Icon(Icons.terminal_rounded, size: 17),
-                            label: Text(_showLogsTab ? 'Back to Console' : 'View Logs'),
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: widget.accentColor.withOpacity(0.2),
-                              foregroundColor: widget.accentColor,
-                            ),
-                            onPressed: widget.onReload,
-                            icon: const Icon(Icons.refresh_rounded, size: 18),
-                            label: const Text('Reload JSON'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                if (_showLogsTab) ...[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'SYSTEM & EVAL LIVE LOGS',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
-                      ),
-                      Row(
-                        children: [
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: _copied ? const Color(0xFF38EF7D) : widget.accentColor,
-                              side: BorderSide(color: _copied ? const Color(0xFF38EF7D) : widget.accentColor.withOpacity(0.5)),
-                            ),
-                            onPressed: () async {
-                              final txt = CastidoLogger.exportText();
-                              if (txt.isEmpty) return;
-                              await Clipboard.setData(ClipboardData(text: txt));
-                              if (mounted) {
-                                setState(() => _copied = true);
-                                Future.delayed(const Duration(seconds: 2), () {
-                                  if (mounted) setState(() => _copied = false);
-                                });
-                              }
-                            },
-                            icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded, size: 16),
-                            label: Text(_copied ? 'Copied!' : 'Copy All'),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white70,
-                              side: const BorderSide(color: Colors.white24),
-                            ),
-                            onPressed: CastidoLogger.clear,
-                            icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                            label: const Text('Clear'),
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: widget.accentColor,
-                              foregroundColor: Colors.black,
-                            ),
-                            onPressed: widget.onToggleLiveLogs,
-                            icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                            label: const Text('Float Mode', style: TextStyle(fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    height: 310,
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF050912),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white12),
-                    ),
-                    child: ValueListenableBuilder<List<CastidoLogEntry>>(
-                      valueListenable: CastidoLogger.logs,
-                      builder: (context, entries, _) {
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (_logScrollCtrl.hasClients) {
-                            _logScrollCtrl.jumpTo(_logScrollCtrl.position.maxScrollExtent);
-                          }
-                        });
-                        if (entries.isEmpty) {
-                          return const Center(
-                            child: Text('No logs yet.', style: TextStyle(color: Colors.white38, fontSize: 12)),
-                          );
-                        }
-                        return ListView.builder(
-                          controller: _logScrollCtrl,
-                          itemCount: entries.length,
-                          itemBuilder: (context, i) {
-                            final e = entries[i];
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: SelectableText.rich(
-                                TextSpan(
-                                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.35),
-                                  children: [
-                                    TextSpan(text: '[${e.time}] ', style: const TextStyle(color: Colors.white38)),
-                                    TextSpan(
-                                      text: e.message,
-                                      style: TextStyle(color: CastidoLogger.levelColor(e.level, widget.accentColor)),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                ] else ...[
-                if (widget.lastError != null && widget.lastError!.isNotEmpty)
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 16),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.redAccent.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.redAccent),
-                    ),
-                    child: Text(
-                      'JSON Error: ${widget.lastError}',
-                      style: const TextStyle(color: Colors.redAccent, fontSize: 12),
-                    ),
-                  ),
-
-                const Text(
-                  'SAVED THEME PRESETS (themes/)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
-                ),
-                const SizedBox(height: 8),
-                _presets.isEmpty
-                    ? const Text('No presets found in themes/ folder', style: TextStyle(color: Colors.white38, fontSize: 12))
-                    : Wrap(
-                        spacing: 10,
-                        runSpacing: 8,
-                        children: _presets.map((file) {
-                          return ActionChip(
-                            backgroundColor: const Color(0xFF1E293B),
-                            side: BorderSide(color: widget.accentColor.withOpacity(0.4)),
-                            avatar: Icon(Icons.palette_rounded, size: 16, color: widget.accentColor),
-                            label: Text(file, style: const TextStyle(color: Colors.white)),
-                            onPressed: () => widget.onSelectPreset(file),
-                          );
-                        }).toList(),
-                      ),
-                const SizedBox(height: 18),
-
-                const Text(
-                  'WALLPAPER MANAGER (Browse / Link / Adjust Crop)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1E293B),
-                        foregroundColor: widget.accentColor,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                      ),
-                      onPressed: () async {
-                        try {
-                          final result = await Process.run("zenity", [
-                            "--file-selection",
-                            "--file-filter=Images (png jpg jpeg webp) | *.png *.jpg *.jpeg *.webp"
-                          ]);
-                          if (result.exitCode == 0) {
-                            final path = result.stdout.toString().trim();
-                            if (path.isNotEmpty) {
-                              _wallpaperCtrl.text = path;
-                              await widget.onSetWallpaperUrl(path);
-                              if (mounted) _openWallpaperAdjustDialog();
-                            }
-                          }
-                        } catch (_) {}
-                      },
-                      icon: const Icon(Icons.folder_open_rounded, size: 18),
-                      label: const Text('Browse'),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _wallpaperCtrl,
-                        style: const TextStyle(color: Colors.white, fontSize: 13),
-                        decoration: InputDecoration(
-                          hintText: 'Paste image URL (https://...) or local file path',
-                          hintStyle: const TextStyle(color: Colors.white38),
-                          filled: true,
-                          fillColor: const Color(0xFF131D33),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide.none,
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: widget.accentColor,
-                        foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                      ),
-                      onPressed: () async {
-                        if (_wallpaperCtrl.text.trim().isNotEmpty) {
-                          await widget.onSetWallpaperUrl(_wallpaperCtrl.text.trim());
-                        }
-                      },
-                      child: const Text('Apply', style: TextStyle(fontWeight: FontWeight.bold)),
-                    ),
-                    const SizedBox(width: 6),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: widget.accentColor,
-                        side: BorderSide(color: widget.accentColor.withOpacity(0.6)),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-                      ),
-                      onPressed: hasWp ? _openWallpaperAdjustDialog : null,
-                      icon: const Icon(Icons.crop_rounded, size: 17),
-                      label: const Text('Adjust'),
-                    ),
-                    const SizedBox(width: 6),
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
-                        side: const BorderSide(color: Colors.redAccent),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                      ),
-                      onPressed: () {
-                        _wallpaperCtrl.clear();
-                        widget.onClearWallpaper();
-                      },
-                      child: const Text('Clear'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-
-                const Text(
-                  'TV AUDIO & POWER (OS CONTROLS)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    _toolButton(Icons.volume_down_rounded, 'Vol -', () => widget.onSystemAction('vol_down')),
-                    _toolButton(Icons.volume_off_rounded, 'Mute', () => widget.onSystemAction('vol_mute')),
-                    _toolButton(Icons.volume_up_rounded, 'Vol +', () => widget.onSystemAction('vol_up')),
-                    _toolButton(Icons.restart_alt_rounded, 'Reboot', () => widget.onSystemAction('reboot')),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.redAccent.withOpacity(0.18),
-                        foregroundColor: Colors.redAccent,
-                        side: const BorderSide(color: Colors.redAccent),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                      onPressed: () => widget.onSystemAction('power_off'),
-                      icon: const Icon(Icons.power_settings_new_rounded, size: 18),
-                      label: const Text('Power Off'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-
-                const Text(
-                  'HIDDEN SYSTEM TOOLS (Admin Only)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    _toolButton(Icons.folder_open_rounded, 'File Manager', () => widget.onRunSystemTool('xdg-open "${getCastidoBaseDir()}"')),
-                    _toolButton(Icons.terminal_rounded, 'Terminal', () => widget.onRunSystemTool('x-terminal-emulator || xfce4-terminal || gnome-terminal')),
-                    _toolButton(Icons.wifi_rounded, 'Network / Wi-Fi', () => widget.onRunSystemTool('nm-connection-editor || x-terminal-emulator -e nmtui')),
-                    _toolButton(Icons.edit_note_rounded, 'Edit theme.json', () => widget.onRunSystemTool('xdg-open "${resolveCastidoPath("theme.json")}"')),
-                  ],
-                ),
                 const SizedBox(height: 14),
-                const Center(
-                  child: Text(
-                    'Tip: Press D (or Ctrl+D) for Console | Ctrl+L (or F11) for Live Logs',
-                    style: TextStyle(color: Colors.white38, fontSize: 11),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _tabButton('console', Icons.dashboard_rounded, 'Console'),
+                      _tabButton('ui_manager', Icons.grid_view_rounded, 'UI Manager'),
+                      _tabButton('settings', Icons.tune_rounded, 'Theme Settings'),
+                      _tabButton('logs', Icons.terminal_rounded, 'Live Logs'),
+                    ],
                   ),
                 ),
-                ],
+                const Divider(color: Colors.white12, height: 24),
+
+                if (_activeTab == 'console') _buildConsoleTab(),
+                if (_activeTab == 'ui_manager') _buildUiManagerTab(),
+                if (_activeTab == 'settings') _buildSettingsTab(),
+                if (_activeTab == 'logs') _buildLogsTab(),
               ],
             ),
           ),

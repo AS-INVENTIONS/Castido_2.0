@@ -11,6 +11,7 @@ class CastidoEvalCanvas extends StatefulWidget {
   final Color accentColor;
   final String searchQuery;
   final int selectedIndex;
+  final String settingsJson;
   final ValueChanged<String>? onSearchChanged;
   final ValueChanged<int>? onSelectedIndexChanged;
   final void Function(String action, String payload) onBridgeTrigger;
@@ -22,6 +23,7 @@ class CastidoEvalCanvas extends StatefulWidget {
     required this.accentColor,
     this.searchQuery = '',
     this.selectedIndex = 0,
+    this.settingsJson = '{}',
     this.onSearchChanged,
     this.onSelectedIndexChanged,
     required this.onBridgeTrigger,
@@ -158,14 +160,14 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> with WidgetsBindi
     }
 
     try {
-      final result = _runtime!.executeLib(
-        'package:castido_theme/main.dart',
-        'buildUI',
-        arguments: {
-          't': _t,
-          'query': widget.searchQuery,
-          'selectedIdx': widget.selectedIndex,
-          'trigger': (dynamic actionObj, dynamic payloadObj) {
+      final bool acceptsSettings =
+          RegExp(r'\bWidget\s+buildUI\s*\([^)]*\bsettingsJson\b[^)]*\)').hasMatch(widget.scriptCode);
+      final Map<String, dynamic> execArgs = {
+        't': _t,
+        'query': widget.searchQuery,
+        'selectedIdx': widget.selectedIndex,
+        if (acceptsSettings) 'settingsJson': widget.settingsJson,
+        'trigger': (dynamic actionObj, dynamic payloadObj) {
             final action = actionObj?.toString() ?? '';
             final payload = payloadObj?.toString() ?? '';
             if (action == 'search') {
@@ -176,8 +178,12 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> with WidgetsBindi
             } else {
               Future.microtask(() => widget.onBridgeTrigger(action, payload));
             }
-          },
         },
+      };
+      final result = _runtime!.executeLib(
+        'package:castido_theme/main.dart',
+        'buildUI',
+        arguments: execArgs,
       );
 
       if (result is Widget) return result;

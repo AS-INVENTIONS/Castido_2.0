@@ -15,6 +15,8 @@ import 'debug_console.dart';
 import 'eval_canvas.dart';
 import 'security_guard.dart';
 import 'video_layer.dart';
+import 'audio_engine.dart';
+import 'theme_vault.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,7 +51,7 @@ class CastidoHomeScreen extends StatefulWidget {
   State<CastidoHomeScreen> createState() => _CastidoHomeScreenState();
 }
 
-class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
+class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindingObserver {
   late Timer _clockTimer;
   late CastidoDevServer _devServer;
   String _timeString = '';
@@ -83,6 +85,19 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   double _bgVideoOpacity = 1.0;
   String _bgVideoFit = "cover";
   bool _bgVideoHwAccel = false;
+  late final CastidoAudioEngine _audioEngine;
+  String _activeThemeId = "default";
+  String _activeThemeBaseDir = "";
+  bool _activeThemeIsBuiltIn = true;
+  String _startupSoundUrl = "";
+  String _bgAudioUrl = "";
+  bool _themeAudioMuted = false;
+  bool _themeVideoPaused = false;
+  bool _hasThemeAudio = false;
+  bool _hasThemeVideo = false;
+  List<Map<String, dynamic>> _themeSettingsSchema = [];
+  Map<String, dynamic> _userPrefs = {};
+  Timer? _previewCaptureTimer;
   String _manualWallpaperPath = "";
   Color? _sampledLogoBgColor;
   final GlobalKey _bgSampleKey = GlobalKey();
@@ -123,6 +138,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _audioEngine = CastidoAudioEngine();
+    _loadActiveThemeMeta();
     _loadFallbackDefaults();
     _loadWallpaperConfig();
     _loadExternalJsonTheme();
@@ -154,6 +172,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       onApplyPreset: (presetFile) async {
         final f = File(resolveCastidoPath('themes/$presetFile'));
         if (await f.exists()) {
+          await _setActiveThemeMeta('builtin:$presetFile', getCastidoBaseDir(), true);
           await File(resolveCastidoPath('theme.json')).writeAsString(await f.readAsString());
           await _loadExternalJsonTheme();
           return true;
@@ -227,7 +246,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
           if (scriptFile.contains('..') || scriptFile.startsWith('/')) {
             throw Exception('Unsafe scriptFile path: $scriptFile');
           }
-          final sFile = File(resolveCastidoPath(scriptFile));
+          final sFile = File(CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, scriptFile));
           if (await sFile.exists()) {
             loadedScript = await sFile.readAsString();
           } else {
@@ -256,7 +275,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                 if (File(cachedPath).existsSync()) _bgImageUrl = cachedPath;
                 _autoCacheOfflineWallpaper(imgInput);
               } else {
-                _bgImageUrl = resolveCastidoPath(imgInput);
+                _bgImageUrl = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, imgInput);
               }
             } else {
               _bgImageUrl = '';
@@ -264,7 +283,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
 
             final String vidInput = (bg['video'] ?? (bg['type'] == 'video' ? (bg['source'] ?? bg['url'] ?? '') : '')).toString();
             if (vidInput.isNotEmpty) {
-              _bgVideoUrl = vidInput.startsWith('http') ? vidInput : resolveCastidoPath(vidInput);
+              _bgVideoUrl = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, vidInput);
               _bgVideoMuted = bg['muted'] ?? true;
               _bgVideoLoop = bg['loop'] ?? true;
               _bgVideoOpacity = ((bg['opacity'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0);
@@ -323,9 +342,63 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
             }).toList();
           }
 
+          // Parse Theme Settings Schema & saved User Prefs
+          final List<Map<String, dynamic>> parsedSchema = [];
+          if (data['settings'] is List) {
+            for (final s in (data['settings'] as List)) {
+              if (s is Map) parsedSchema.add(Map<String, dynamic>.from(s));
+            }
+          }
+          _themeSettingsSchema = parsedSchema;
+          _userPrefs = CastidoThemeVault.loadUserPrefs(_activeThemeId);
+          _themeAudioMuted = _userPrefs['_sys_audio_muted'] == true;
+          _themeVideoPaused = _userPrefs['_sys_video_paused'] == true;
+
+          // Parse Startup Sound & BG Audio
+          String startSnd = '';
+          double startVol = 0.7;
+          if (data['startupSound'] is String && data['startupSound'].toString().isNotEmpty) {
+            startSnd = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, data['startupSound']);
+          } else if (data['startupSound'] is Map) {
+            startSnd = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, (data['startupSound']['source'] ?? '').toString());
+            startVol = ((data['startupSound']['volume'] as num?)?.toDouble() ?? 0.7).clamp(0.0, 1.0);
+          }
+          _startupSoundUrl = startSnd;
+
+          String bgAud = '';
+          double bgAudVol = 0.4;
+          bool bgAudLoop = true;
+          if (data['bgAudio'] is String && data['bgAudio'].toString().isNotEmpty) {
+            bgAud = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, data['bgAudio']);
+          } else if (data['bgAudio'] is Map) {
+            bgAud = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, (data['bgAudio']['source'] ?? '').toString());
+            bgAudVol = ((data['bgAudio']['volume'] as num?)?.toDouble() ?? 0.4).clamp(0.0, 1.0);
+            bgAudLoop = data['bgAudio']['loop'] ?? true;
+          }
+          _bgAudioUrl = bgAud;
+
+          // Capability-Aware detection (Zero Dead Buttons!)
+          final bool overlayHasVid = _overlays.any((o) => o['type'] == 'video' || o['type'] == 'video_player');
+          final bool overlayHasAud = _overlays.any((o) => (o['type'] == 'video' || o['type'] == 'video_player') && o['muted'] == false);
+          _hasThemeVideo = _bgVideoUrl.isNotEmpty || overlayHasVid;
+          _hasThemeAudio = _startupSoundUrl.isNotEmpty || _bgAudioUrl.isNotEmpty || (_bgVideoUrl.isNotEmpty && !_bgVideoMuted) || overlayHasAud;
+
           _selectedIndex = 0;
+
+          // Start audio according to user mute pref
+          _audioEngine.isMuted = _themeAudioMuted;
+          _audioEngine.stopStartupSound();
+          if (_startupSoundUrl.isNotEmpty && !_themeAudioMuted) {
+            _audioEngine.playStartupSound(_startupSoundUrl, volume: startVol);
+          }
+          if (_bgAudioUrl.isNotEmpty) {
+            _audioEngine.setBgAudio(_bgAudioUrl, volume: bgAudVol, loop: bgAudLoop);
+          } else {
+            _audioEngine.stopBgAudio();
+          }
         });
 
+        _schedulePreviewAutoCapture();
         _notify("Theme '$_themeName' [$_engineMode mode] Active!");
       }
     } catch (e) {
@@ -364,11 +437,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
     }
   }
 
-  void _safeRunShell(String cmd) {
+  void _safeRunShell(String cmd, {bool pauseMedia = false}) {
     if (cmd.trim().isEmpty) return;
     if (!CastidoSecurityGuard.isShellCommandSafe(cmd)) {
       _notify("Blocked Unsafe Shell Command!");
       return;
+    }
+    if (pauseMedia) {
+      _audioEngine.pauseForAppLaunch();
     }
     Process.start('bash', ['-c', cmd], mode: ProcessStartMode.detached);
   }
@@ -405,7 +481,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       return;
     } else if (action == 'launch_cmd') {
       if (cmd != null && cmd.toString().trim().isNotEmpty) {
-        _safeRunShell(cmd.toString());
+        _safeRunShell(cmd.toString(), pauseMedia: true);
         _notify("Launching...");
       } else {
         _notify("No command configured for this item.");
@@ -432,6 +508,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   void dispose() {
     _clockTimer.cancel();
     _volumeOsdTimer?.cancel();
+    _previewCaptureTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _audioEngine.dispose();
     _devServer.stop();
     _focusNode.dispose();
     super.dispose();
@@ -513,6 +592,68 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         ),
       ),
     );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+      _audioEngine.pauseForAppLaunch();
+    } else if (state == AppLifecycleState.resumed) {
+      _audioEngine.resumeAfterApp();
+    }
+  }
+
+  void _loadActiveThemeMeta() {
+    try {
+      final f = File(resolveCastidoPath('active_theme_meta.json'));
+      if (f.existsSync()) {
+        final d = jsonDecode(f.readAsStringSync());
+        _activeThemeId = (d['id'] ?? 'default').toString();
+        _activeThemeBaseDir = (d['baseDir'] ?? getCastidoBaseDir()).toString();
+        _activeThemeIsBuiltIn = d['isBuiltIn'] ?? true;
+        return;
+      }
+    } catch (_) {}
+    _activeThemeId = 'default';
+    _activeThemeBaseDir = getCastidoBaseDir();
+    _activeThemeIsBuiltIn = true;
+  }
+
+  Future<void> _setActiveThemeMeta(String id, String baseDir, bool isBuiltIn) async {
+    _activeThemeId = id;
+    _activeThemeBaseDir = baseDir;
+    _activeThemeIsBuiltIn = isBuiltIn;
+    try {
+      await File(resolveCastidoPath('active_theme_meta.json')).writeAsString(jsonEncode({
+        'id': id,
+        'baseDir': baseDir,
+        'isBuiltIn': isBuiltIn,
+      }));
+    } catch (_) {}
+  }
+
+  void _schedulePreviewAutoCapture() {
+    _previewCaptureTimer?.cancel();
+    if (_activeThemeId == 'default') return;
+    final savePath = CastidoThemeVault.getPreviewSavePath(_activeThemeId, _activeThemeBaseDir, _activeThemeIsBuiltIn);
+    if (File(savePath).existsSync()) return;
+
+    _previewCaptureTimer = Timer(const Duration(milliseconds: 1100), () async {
+      if (!mounted || _showDebugConsole) return;
+      try {
+        final ctx = _bgSampleKey.currentContext;
+        if (ctx == null) return;
+        final boundary = ctx.findRenderObject() as RenderRepaintBoundary?;
+        if (boundary == null || boundary.debugNeedsPaint) return;
+        final ui.Image img = await boundary.toImage(pixelRatio: 0.30);
+        final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+        img.dispose();
+        if (byteData != null) {
+          await File(savePath).writeAsBytes(byteData.buffer.asUint8List());
+          CastidoLogger.success('Preview auto-captured: $savePath');
+        }
+      } catch (_) {}
+    });
   }
 
   void _scheduleRenderedBgSample(String activeBgImg) {
@@ -718,7 +859,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
   void _launchApp(Map<String, dynamic> app) {
     final cmd = app['cmd'] as String?;
     if (cmd != null && cmd.isNotEmpty) {
-      _safeRunShell(cmd);
+      _safeRunShell(cmd, pauseMedia: true);
     }
     _notify("Launching ${app['name']}...");
   }
@@ -809,7 +950,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
       case 'video':
       case 'video_player':
         final String rawSrc = (overlay['source'] ?? overlay['video'] ?? overlay['url'] ?? '').toString();
-        final String resolvedSrc = rawSrc.startsWith('http') ? rawSrc : resolveCastidoPath(rawSrc);
+        final String resolvedSrc = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, rawSrc);
         final double vw = _parseCoordinate(overlay['width'] ?? '320', size.width);
         final double vh = _parseCoordinate(overlay['height'] ?? '200', size.height);
         final double vop = ((overlay['opacity'] as num?)?.toDouble() ?? 0.90).clamp(0.0, 1.0);
@@ -848,7 +989,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
               : CastidoVideoSurface(
                   key: ValueKey('ov_vid_${resolvedSrc}_${vShape}_${vMuted}_$vLoop'),
                   source: resolvedSrc,
-                  muted: vMuted,
+                  muted: vMuted || _themeAudioMuted,
+                  paused: _themeVideoPaused,
                   loop: vLoop,
                   volume: vVol,
                   opacity: vop,
@@ -881,7 +1023,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
         if (src.startsWith('http')) {
           img = Image.network(src, width: w, height: h, fit: imgFit, errorBuilder: (_, __, ___) => const SizedBox.shrink());
         } else {
-          final resolved = resolveCastidoPath(src);
+          final resolved = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, src);
           img = File(resolved).existsSync()
               ? Image.file(File(resolved), width: w, height: h, fit: imgFit, errorBuilder: (_, __, ___) => const SizedBox.shrink())
               : SizedBox(width: w, height: h);
@@ -1102,7 +1244,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                           child: CastidoVideoSurface(
                             key: ValueKey('bg_vid_${_bgVideoUrl}_${_bgVideoMuted}_$_bgVideoLoop'),
                             source: _bgVideoUrl,
-                            muted: _bgVideoMuted,
+                            muted: _bgVideoMuted || _themeAudioMuted,
+                            paused: _themeVideoPaused,
                             loop: _bgVideoLoop,
                             opacity: _bgVideoOpacity,
                             fit: _bgVideoFit == 'contain'
@@ -1125,6 +1268,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                     accentColor: _accentColor,
                     searchQuery: _evalSearchQuery,
                     selectedIndex: _evalSelectedIndex,
+                    settingsJson: jsonEncode(_userPrefs),
                     onSearchChanged: (q) => setState(() => _evalSearchQuery = q),
                     onSelectedIndexChanged: (idx) => setState(() => _evalSelectedIndex = idx),
                     onBridgeTrigger: (action, payload) {
@@ -1238,6 +1382,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                 CastidoDebugConsole(
                   serverIp: _devServer.localIp,
                   serverPort: _devServer.port,
+                  activeThemeId: _activeThemeId,
                   currentThemeName: _themeName,
                   lastError: _lastJsonError,
                   accentColor: _accentColor,
@@ -1247,14 +1392,22 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                   wallpaperAlignY: _wallpaperAlignY,
                   wallpaperZoom: _wallpaperZoom,
                   showLiveLogs: _showLiveLogs,
+                  hasThemeAudio: _hasThemeAudio,
+                  hasThemeVideo: _hasThemeVideo,
+                  themeAudioMuted: _themeAudioMuted,
+                  themeVideoPaused: _themeVideoPaused,
+                  themeSettingsSchema: _themeSettingsSchema,
+                  userPrefs: _userPrefs,
                   onClose: () {
                     setState(() => _showDebugConsole = false);
                     _focusNode.requestFocus();
+                    _schedulePreviewAutoCapture();
                   },
                   onReload: () => _loadExternalJsonTheme(),
-                  onSelectPreset: (file) async {
-                    final f = File(resolveCastidoPath('themes/$file'));
+                  onActivateTheme: (entry) async {
+                    final f = File(entry.themeJsonPath);
                     if (await f.exists()) {
+                      await _setActiveThemeMeta(entry.id, entry.themeBaseDir, entry.isBuiltIn);
                       await File(resolveCastidoPath('theme.json')).writeAsString(await f.readAsString());
                       setState(() => _manualWallpaperPath = '');
                       await _saveWallpaperConfig();
@@ -1262,6 +1415,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                       setState(() => _showDebugConsole = false);
                       _focusNode.requestFocus();
                     }
+                  },
+                  onDeleteTheme: (entry) async {
+                    final ok = await CastidoThemeVault.deleteTheme(entry);
+                    _notify(ok ? "Theme Uninstalled!" : "Cannot delete built-in theme");
                   },
                   onSetWallpaperUrl: (url) => _applyWallpaperFromInput(url),
                   onUpdateWallpaperAdjust: (fit, ax, ay, zoom) async {
@@ -1289,6 +1446,27 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> {
                       wpFile.deleteSync();
                     }
                     _notify("Wallpaper Cleared!");
+                  },
+                  onToggleThemeAudioMute: (muted) async {
+                    setState(() {
+                      _themeAudioMuted = muted;
+                      _userPrefs['_sys_audio_muted'] = muted;
+                    });
+                    await _audioEngine.setMuted(muted);
+                    await CastidoThemeVault.saveUserPrefs(_activeThemeId, _userPrefs);
+                  },
+                  onToggleThemeVideoPause: (paused) async {
+                    setState(() {
+                      _themeVideoPaused = paused;
+                      _userPrefs['_sys_video_paused'] = paused;
+                    });
+                    await CastidoThemeVault.saveUserPrefs(_activeThemeId, _userPrefs);
+                  },
+                  onUpdateCustomPref: (key, val) async {
+                    setState(() {
+                      _userPrefs[key] = val;
+                    });
+                    await CastidoThemeVault.saveUserPrefs(_activeThemeId, _userPrefs);
                   },
                   onSystemAction: (act) => _handleOverlayAction({'action': act}),
                   onToggleLiveLogs: () => setState(() {

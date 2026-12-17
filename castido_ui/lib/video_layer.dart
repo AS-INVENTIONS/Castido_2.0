@@ -219,6 +219,7 @@ class CastidoVideoSurface extends StatefulWidget {
   final Color? borderColor;
   final double borderWidth;
   final bool hwAccel;
+  final bool paused;
 
   const CastidoVideoSurface({
     super.key,
@@ -237,6 +238,7 @@ class CastidoVideoSurface extends StatefulWidget {
     this.borderColor,
     this.borderWidth = 0.0,
     this.hwAccel = false,
+    this.paused = false,
   });
 
   @override
@@ -268,7 +270,7 @@ class _CastidoVideoSurfaceState extends State<CastidoVideoSurface> with WidgetsB
       await _player.setPlaylistMode(widget.loop ? PlaylistMode.single : PlaylistMode.none);
       await _player.setVolume(widget.muted ? 0.0 : (widget.volume * 100.0).clamp(0.0, 100.0));
       if (widget.source.isNotEmpty) {
-        await _player.open(Media(widget.source), play: true);
+        await _player.open(Media(widget.source), play: !widget.paused);
         CastidoLogger.info('Video Playing (hwAccel=${widget.hwAccel}): ${widget.source}');
       }
     } catch (e) {
@@ -288,6 +290,13 @@ class _CastidoVideoSurfaceState extends State<CastidoVideoSurface> with WidgetsB
       if (oldWidget.loop != widget.loop) {
         _player.setPlaylistMode(widget.loop ? PlaylistMode.single : PlaylistMode.none);
       }
+      if (oldWidget.paused != widget.paused) {
+        if (widget.paused || _isHidden) {
+          _player.pause();
+        } else {
+          _player.play();
+        }
+      }
     }
   }
 
@@ -298,7 +307,7 @@ class _CastidoVideoSurfaceState extends State<CastidoVideoSurface> with WidgetsB
       _isHidden = hidden;
       if (hidden) {
         _player.pause();
-      } else {
+      } else if (!widget.paused) {
         _player.play();
       }
     }
