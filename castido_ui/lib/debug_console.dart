@@ -11,6 +11,7 @@ import 'theme_store.dart';
 import 'qr_showcase.dart';
 import 'guest_manager.dart';
 import 'profile_manager.dart';
+import 'apps_manager.dart';
 
 class CastidoDebugConsole extends StatefulWidget {
   final String serverIp;
@@ -52,6 +53,7 @@ class CastidoDebugConsole extends StatefulWidget {
   final VoidCallback onGuestChanged;
   final VoidCallback onShowGuestQrOnTv;
   final VoidCallback onShowPairingQrOnTv;
+  final VoidCallback onAppsChanged;
 
   const CastidoDebugConsole({
     super.key,
@@ -94,6 +96,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.onGuestChanged,
     required this.onShowGuestQrOnTv,
     required this.onShowPairingQrOnTv,
+    required this.onAppsChanged,
   });
 
   @override
@@ -943,133 +946,108 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. Admin Password & Console Lock Card
-        const Text(
-          'ADMIN PASSWORD & CONSOLE SECURITY (PBKDF2-SHA256)',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
-        ),
-        const SizedBox(height: 8),
+        // Hero TV Identity & Quick Pairing Banner
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: const Color(0xFF131D33),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white10),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(pm.hasAdminPassword ? Icons.verified_user_rounded : Icons.shield_outlined, color: widget.accentColor, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    pm.hasAdminPassword ? 'Admin Password Set (Salted PBKDF2)' : 'No Admin Password Set (Recommended before pairing)',
-                    style: TextStyle(color: pm.hasAdminPassword ? const Color(0xFF38EF7D) : Colors.amber, fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _adminPwCtrl,
-                      obscureText: true,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                      decoration: const InputDecoration(
-                        hintText: 'Enter new Admin Password...',
-                        hintStyle: TextStyle(color: Colors.white38),
-                        isDense: true,
-                        filled: true,
-                        fillColor: Color(0xFF090F1D),
-                        border: OutlineInputBorder(borderSide: BorderSide.none),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black),
-                    onPressed: () async {
-                      if (_adminPwCtrl.text.trim().isEmpty) return;
-                      await pm.setAdminPassword(_adminPwCtrl.text.trim());
-                      _adminPwCtrl.clear();
-                      setState(() {});
-                    },
-                    child: const Text('Save Password', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                  ),
-                  if (pm.hasAdminPassword) ...[
-                    const SizedBox(width: 6),
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent, side: const BorderSide(color: Colors.redAccent)),
-                      onPressed: () async {
-                        await pm.setAdminPassword('');
-                        setState(() {});
-                      },
-                      child: const Text('Clear', style: TextStyle(fontSize: 12)),
-                    ),
-                  ],
-                ],
-              ),
-              if (pm.hasAdminPassword) ...[
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  activeColor: widget.accentColor,
-                  title: const Text('Require Password to Open TV Control Center (D / Logo Tap)', style: TextStyle(color: Colors.white, fontSize: 12.5)),
-                  value: pm.lockConsoleWithPassword,
-                  onChanged: (v) async {
-                    await pm.setConsoleLock(v);
-                    setState(() {});
-                  },
-                ),
-              ],
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                activeColor: widget.accentColor,
-                title: const Text('Allow Legacy Dev Token (for index.html testing)', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                subtitle: const Text('Turn OFF for strict Ed25519 Mobile App Crypto-Only mode', style: TextStyle(color: Colors.white38, fontSize: 10.5)),
-                value: pm.allowLegacyDevToken,
-                onChanged: (v) async {
-                  await pm.setAllowLegacyDevToken(v);
-                  setState(() {});
-                },
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-
-        // 2. Cryptographic Pairing Handshake Card
-        const Text(
-          'MOBILE APP CRYPTO PAIRING (ED25519 HANDSHAKE)',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFF131D33),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: pairingValid ? widget.accentColor.withOpacity(0.6) : Colors.white10),
+            gradient: LinearGradient(
+              colors: [widget.accentColor.withOpacity(0.16), const Color(0xFF131D33)],
+            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: widget.accentColor.withOpacity(0.45)),
           ),
           child: Row(
             children: [
+              CircleAvatar(
+                radius: 24,
+                backgroundColor: widget.accentColor.withOpacity(0.18),
+                child: Icon(Icons.verified_user_rounded, color: widget.accentColor, size: 26),
+              ),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('TV Identity: ${pm.tvId}', style: TextStyle(color: widget.accentColor, fontWeight: FontWeight.bold, fontSize: 13)),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Stolen APKs cannot connect without scanning this single-use 2-minute cryptographic pairing QR.',
-                      style: TextStyle(color: Colors.white60, fontSize: 11.5),
+                    Row(
+                      children: [
+                        Text(pm.tvId, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: 1.2)),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: (pm.hasAdminPassword ? const Color(0xFF38EF7D) : Colors.amber).withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: pm.hasAdminPassword ? const Color(0xFF38EF7D) : Colors.amber),
+                          ),
+                          child: Text(
+                            pm.hasAdminPassword ? 'PBKDF2 LOCKED' : 'NO PASSWORD',
+                            style: TextStyle(color: pm.hasAdminPassword ? const Color(0xFF38EF7D) : Colors.amber, fontSize: 9.5, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                    if (pairingValid) ...[
-                      Text('Pairing Code: ${pairing.code}', style: const TextStyle(color: Colors.white, fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: 14)),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Ed25519 Zero-Trust Vault  •  ${pm.pairedDevices.length} Paired Device(s)',
+                      style: const TextStyle(color: Colors.white60, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+              if (!pairingValid)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: widget.accentColor,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  ),
+                  onPressed: () {
+                    pm.startPairingWindow();
+                    _pairCountdownTimer?.cancel();
+                    _pairCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+                      if (!mounted || pm.activePairing == null || pm.activePairing!.isExpired) {
+                        _pairCountdownTimer?.cancel();
+                      }
+                      if (mounted) setState(() {});
+                    });
+                    setState(() {});
+                  },
+                  icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                  label: const Text('Pair Device', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                ),
+            ],
+          ),
+        ),
+
+        if (pairingValid) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0E1729),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: widget.accentColor.withOpacity(0.5)),
+            ),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: QrImageView(
+                    data: pairPayload,
+                    version: QrVersions.auto,
+                    size: 118,
+                    backgroundColor: Colors.white,
+                    padding: const EdgeInsets.all(6),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('PAIRING CODE: ${pairing.code}', style: TextStyle(color: widget.accentColor, fontWeight: FontWeight.w900, fontSize: 14, fontFamily: 'monospace')),
                       const SizedBox(height: 4),
-                      Text('Expires in ${pairing.remainingSeconds}s', style: const TextStyle(color: Colors.amber, fontSize: 11)),
+                      Text('Expires in ${pairing.remainingSeconds}s (Single-use Ed25519 handshake)', style: const TextStyle(color: Colors.amber, fontSize: 11)),
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,
@@ -1084,18 +1062,15 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                           OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(foregroundColor: widget.accentColor, side: BorderSide(color: widget.accentColor)),
                             onPressed: () async {
-                              final uri = pm.buildPairingQrPayload(widget.serverIp, widget.serverPort);
-                              if (uri.isNotEmpty) {
-                                await Clipboard.setData(ClipboardData(text: uri));
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(backgroundColor: const Color(0xFF0F172A), content: Text('Pairing URI copied!', style: TextStyle(color: widget.accentColor))),
-                                  );
-                                }
+                              await Clipboard.setData(ClipboardData(text: pairPayload));
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(backgroundColor: const Color(0xFF0F172A), content: Text('Pairing URI copied!', style: TextStyle(color: widget.accentColor))),
+                                );
                               }
                             },
                             icon: const Icon(Icons.copy_rounded, size: 15),
-                            label: const Text('Copy Pairing URI', style: TextStyle(fontSize: 11)),
+                            label: const Text('Copy URI', style: TextStyle(fontSize: 11)),
                           ),
                           OutlinedButton(
                             style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent, side: const BorderSide(color: Colors.redAccent)),
@@ -1108,117 +1083,204 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                           ),
                         ],
                       ),
-                    ] else
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black),
-                        onPressed: () {
-                          pm.startPairingWindow();
-                          _pairCountdownTimer?.cancel();
-                          _pairCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-                            if (!mounted) return;
-                            if (pm.activePairing == null || pm.activePairing!.isExpired) {
-                              _pairCountdownTimer?.cancel();
-                            }
-                            setState(() {});
-                          });
-                          setState(() {});
-                        },
-                        icon: const Icon(Icons.key_rounded, size: 17),
-                        label: const Text('Generate Pairing QR (2 min)', style: TextStyle(fontWeight: FontWeight.bold)),
-                      ),
-                  ],
-                ),
-              ),
-              if (pairingValid && pairPayload.isNotEmpty) ...[
-                const SizedBox(width: 16),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: QrImageView(
-                    data: pairPayload,
-                    version: QrVersions.auto,
-                    size: 140,
-                    backgroundColor: Colors.white,
-                    padding: const EdgeInsets.all(8),
+                    ],
                   ),
                 ),
               ],
-            ],
+            ),
           ),
-        ),
-        const SizedBox(height: 18),
+        ],
 
-        // 3. Paired Trusted Devices List (Revoke / Logout)
+        const SizedBox(height: 14),
+
+        // 2-Column Clean Security Grid
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'PAIRED TRUSTED DEVICES (${pm.pairedDevices.length})',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
-            ),
-            if (pm.pairedDevices.isNotEmpty)
-              TextButton.icon(
-                onPressed: () async {
-                  await pm.revokeAllDevices();
-                  setState(() {});
-                },
-                icon: const Icon(Icons.logout_rounded, size: 15, color: Colors.redAccent),
-                label: const Text('Logout All', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (pm.pairedDevices.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF131D33),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white10),
-            ),
-            child: const Text(
-              'No mobile devices paired yet. Use "Generate Pairing QR" when connecting our Companion App.',
-              style: TextStyle(color: Colors.white38, fontSize: 12),
-            ),
-          )
-        else
-          Column(
-            children: pm.pairedDevices.map((dev) {
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            // Left: Admin Lock + Legacy Dev API
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: const Color(0xFF131D33),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: widget.accentColor.withOpacity(0.35)),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white10),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.smartphone_rounded, color: widget.accentColor, size: 22),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(dev.deviceName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                          Text('ID: ${dev.deviceId} • Last Seen: ${dev.lastSeen}', style: const TextStyle(color: Colors.white54, fontSize: 10.5, fontFamily: 'monospace')),
+                    const Text('ADMIN LOCK & DEV API', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1)),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _adminPwCtrl,
+                            obscureText: true,
+                            style: const TextStyle(color: Colors.white, fontSize: 12),
+                            decoration: const InputDecoration(
+                              hintText: 'Set / Change Password',
+                              hintStyle: TextStyle(color: Colors.white38, fontSize: 11.5),
+                              isDense: true,
+                              filled: true,
+                              fillColor: Color(0xFF090F1D),
+                              border: OutlineInputBorder(borderSide: BorderSide.none),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11)),
+                          onPressed: () async {
+                            if (_adminPwCtrl.text.trim().isEmpty) return;
+                            await pm.setAdminPassword(_adminPwCtrl.text.trim());
+                            _adminPwCtrl.clear();
+                            setState(() {});
+                          },
+                          child: const Text('Save', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        ),
+                        if (pm.hasAdminPassword) ...[
+                          const SizedBox(width: 4),
+                          IconButton(
+                            tooltip: 'Clear Password',
+                            onPressed: () async {
+                              await pm.setAdminPassword('');
+                              setState(() {});
+                            },
+                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                          ),
                         ],
-                      ),
+                      ],
                     ),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent, side: const BorderSide(color: Colors.redAccent)),
-                      onPressed: () async {
-                        await pm.revokeDevice(dev.deviceId);
+                    if (pm.hasAdminPassword)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        activeColor: widget.accentColor,
+                        title: const Text('Lock Control Center', style: TextStyle(color: Colors.white, fontSize: 12)),
+                        value: pm.lockConsoleWithPassword,
+                        onChanged: (v) async {
+                          await pm.setConsoleLock(v);
+                          setState(() {});
+                        },
+                      ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      activeColor: widget.accentColor,
+                      title: const Text('Legacy Dev Portal Token', style: TextStyle(color: Colors.white, fontSize: 12)),
+                      value: pm.allowLegacyDevToken,
+                      onChanged: (v) async {
+                        await pm.setAllowLegacyDevToken(v);
                         setState(() {});
                       },
-                      icon: const Icon(Icons.logout_rounded, size: 15),
-                      label: const Text('Revoke', style: TextStyle(fontSize: 11)),
                     ),
+                    if (pm.allowLegacyDevToken) ...[
+                      const Divider(color: Colors.white10, height: 12),
+                      SelectableText('http://${widget.serverIp}:${widget.serverPort}', style: TextStyle(color: widget.accentColor, fontSize: 11.5, fontFamily: 'monospace')),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _showToken ? 'Token: ${widget.adminToken}' : 'Token: ••••••••••••••••',
+                              style: const TextStyle(color: Colors.white54, fontSize: 11, fontFamily: 'monospace'),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () => setState(() => _showToken = !_showToken),
+                            child: Icon(_showToken ? Icons.visibility_off_rounded : Icons.visibility_rounded, size: 15, color: widget.accentColor),
+                          ),
+                          const SizedBox(width: 8),
+                          InkWell(
+                            onTap: () => Clipboard.setData(ClipboardData(text: widget.adminToken)),
+                            child: Icon(Icons.copy_rounded, size: 15, color: widget.accentColor),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
-              );
-            }).toList(),
-          ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            // Right: Trusted Paired Devices
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF131D33),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('PAIRED DEVICES (${pm.pairedDevices.length})', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1)),
+                        if (pm.pairedDevices.isNotEmpty)
+                          InkWell(
+                            onTap: () async {
+                              await pm.revokeAllDevices();
+                              setState(() {});
+                            },
+                            child: const Text('Revoke All', style: TextStyle(color: Colors.redAccent, fontSize: 11, fontWeight: FontWeight.bold)),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (pm.pairedDevices.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Center(
+                          child: Text(
+                            'No devices paired yet.
+Click "Pair Device" above to connect.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white38, fontSize: 11.5),
+                          ),
+                        ),
+                      )
+                    else
+                      ...pm.pairedDevices.map((d) => Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF090F1D),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: Colors.white10),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.smartphone_rounded, color: widget.accentColor, size: 18),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(d.deviceName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                                      Text('Seen: ${d.lastSeen}', style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                                    ],
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () async {
+                                    await pm.revokeDevice(d.deviceId);
+                                    setState(() {});
+                                  },
+                                  child: const Text('Revoke', style: TextStyle(color: Colors.redAccent, fontSize: 11)),
+                                ),
+                              ],
+                            ),
+                          )),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -1336,12 +1398,15 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Active Theme & Quick Reload Header Card
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: const Color(0xFF131D33),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white10),
+            gradient: LinearGradient(
+              colors: [widget.accentColor.withOpacity(0.14), const Color(0xFF131D33)],
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: widget.accentColor.withOpacity(0.35)),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1349,50 +1414,20 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'NETWORK DEV PORT & GUEST WEB REMOTE',
-                    style: TextStyle(fontSize: 11, color: Colors.white54, letterSpacing: 1.2),
-                  ),
+                  const Text('ACTIVE SHELL THEME', style: TextStyle(fontSize: 10.5, color: Colors.white54, letterSpacing: 1.4, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
-                  SelectableText(
-                    'http://${widget.serverIp}:${widget.serverPort}',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: widget.accentColor,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Text(
-                        _showToken ? 'Admin Token: ${widget.adminToken}' : 'Admin Token: ••••••••••••••••',
-                        style: const TextStyle(fontSize: 11, color: Colors.white54, fontFamily: 'monospace'),
-                      ),
-                      const SizedBox(width: 6),
-                      InkWell(
-                        onTap: () => setState(() => _showToken = !_showToken),
-                        child: Icon(_showToken ? Icons.visibility_off_rounded : Icons.visibility_rounded, size: 14, color: widget.accentColor),
-                      ),
-                      const SizedBox(width: 8),
-                      InkWell(
-                        onTap: () async {
-                          await Clipboard.setData(ClipboardData(text: widget.adminToken));
-                        },
-                        child: Icon(Icons.copy_rounded, size: 14, color: widget.accentColor),
-                      ),
-                    ],
-                  ),
+                  Text(widget.currentThemeName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Colors.white)),
                 ],
               ),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: widget.accentColor.withOpacity(0.2),
-                  foregroundColor: widget.accentColor,
+                  backgroundColor: widget.accentColor,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 ),
                 onPressed: widget.onReload,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Reload JSON'),
+                label: const Text('Reload Theme', style: TextStyle(fontWeight: FontWeight.bold)),
               ),
             ],
           ),
@@ -1410,150 +1445,139 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               border: Border.all(color: Colors.redAccent),
             ),
             child: Text(
-              'JSON Error: ${widget.lastError}',
+              'Theme Error: ${widget.lastError}',
               style: const TextStyle(color: Colors.redAccent, fontSize: 12),
             ),
           ),
 
-        const Text(
-          'WALLPAPER MANAGER (Browse / Link / Adjust Crop)',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
-        ),
+        // TV Audio & Power Card
+        const Text('TV AUDIO & POWER', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2)),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1E293B),
-                foregroundColor: widget.accentColor,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-              ),
-              onPressed: () async {
-                try {
-                  final result = await Process.run("zenity", [
-                    "--file-selection",
-                    "--file-filter=Images (png jpg jpeg webp) | *.png *.jpg *.jpeg *.webp"
-                  ]);
-                  if (result.exitCode == 0) {
-                    final path = result.stdout.toString().trim();
-                    if (path.isNotEmpty) {
-                      _wallpaperCtrl.text = path;
-                      await widget.onSetWallpaperUrl(path);
-                      if (mounted) _openWallpaperAdjustDialog();
-                    }
-                  }
-                } catch (_) {}
-              },
-              icon: const Icon(Icons.folder_open_rounded, size: 18),
-              label: const Text('Browse'),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                controller: _wallpaperCtrl,
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: 'Paste image URL (https://...) or local file path',
-                  hintStyle: const TextStyle(color: Colors.white38),
-                  filled: true,
-                  fillColor: const Color(0xFF131D33),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _toolButton(Icons.volume_down_rounded, 'Vol -', () => widget.onSystemAction('vol_down')),
+              _toolButton(Icons.volume_off_rounded, 'Mute', () => widget.onSystemAction('vol_mute')),
+              _toolButton(Icons.volume_up_rounded, 'Vol +', () => widget.onSystemAction('vol_up')),
+              _toolButton(Icons.restart_alt_rounded, 'Reboot', () => widget.onSystemAction('reboot')),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.redAccent.withOpacity(0.18),
+                  foregroundColor: Colors.redAccent,
+                  side: const BorderSide(color: Colors.redAccent),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
+                onPressed: () => widget.onSystemAction('power_off'),
+                icon: const Icon(Icons.power_settings_new_rounded, size: 18),
+                label: const Text('Power Off'),
               ),
-            ),
-            const SizedBox(width: 8),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: widget.accentColor,
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-              ),
-              onPressed: () async {
-                if (_wallpaperCtrl.text.trim().isNotEmpty) {
-                  await widget.onSetWallpaperUrl(_wallpaperCtrl.text.trim());
-                }
-              },
-              child: const Text('Apply', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-            const SizedBox(width: 6),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: widget.accentColor,
-                side: BorderSide(color: widget.accentColor.withOpacity(0.6)),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-              ),
-              onPressed: hasWp ? _openWallpaperAdjustDialog : null,
-              icon: const Icon(Icons.crop_rounded, size: 17),
-              label: const Text('Adjust'),
-            ),
-            const SizedBox(width: 6),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.redAccent,
-                side: const BorderSide(color: Colors.redAccent),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-              ),
-              onPressed: () {
-                _wallpaperCtrl.clear();
-                widget.onClearWallpaper();
-              },
-              child: const Text('Clear'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-
-        const Text(
-          'TV AUDIO & POWER (OS CONTROLS)',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            _toolButton(Icons.volume_down_rounded, 'Vol -', () => widget.onSystemAction('vol_down')),
-            _toolButton(Icons.volume_off_rounded, 'Mute', () => widget.onSystemAction('vol_mute')),
-            _toolButton(Icons.volume_up_rounded, 'Vol +', () => widget.onSystemAction('vol_up')),
-            _toolButton(Icons.restart_alt_rounded, 'Reboot', () => widget.onSystemAction('reboot')),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent.withOpacity(0.18),
-                foregroundColor: Colors.redAccent,
-                side: const BorderSide(color: Colors.redAccent),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              ),
-              onPressed: () => widget.onSystemAction('power_off'),
-              icon: const Icon(Icons.power_settings_new_rounded, size: 18),
-              label: const Text('Power Off'),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: 18),
 
-        const Text(
-          'HIDDEN SYSTEM TOOLS (Admin Only)',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2),
-        ),
+        // Wallpaper Studio Card
+        const Text('WALLPAPER STUDIO', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2)),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            _toolButton(Icons.folder_open_rounded, 'File Manager', () => widget.onRunSystemTool('xdg-open "${getCastidoBaseDir()}"')),
-            _toolButton(Icons.terminal_rounded, 'Terminal', () => widget.onRunSystemTool('x-terminal-emulator || xfce4-terminal || gnome-terminal')),
-            _toolButton(Icons.wifi_rounded, 'Network / Wi-Fi', () => widget.onRunSystemTool('nm-connection-editor || x-terminal-emulator -e nmtui')),
-            _toolButton(Icons.edit_note_rounded, 'Edit theme.json', () => widget.onRunSystemTool('xdg-open "${resolveCastidoPath("theme.json")}"')),
-          ],
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Row(
+            children: [
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1E293B),
+                  foregroundColor: widget.accentColor,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                ),
+                onPressed: () async {
+                  try {
+                    final result = await Process.run("zenity", [
+                      "--file-selection",
+                      "--file-filter=Images (png jpg jpeg webp) | *.png *.jpg *.jpeg *.webp"
+                    ]);
+                    if (result.exitCode == 0) {
+                      final path = result.stdout.toString().trim();
+                      if (path.isNotEmpty) {
+                        _wallpaperCtrl.text = path;
+                        await widget.onSetWallpaperUrl(path);
+                        if (mounted) _openWallpaperAdjustDialog();
+                      }
+                    }
+                  } catch (_) {}
+                },
+                icon: const Icon(Icons.folder_open_rounded, size: 18),
+                label: const Text('Browse'),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _wallpaperCtrl,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText: 'Image URL (https://...) or local file path',
+                    hintStyle: const TextStyle(color: Colors.white38),
+                    filled: true,
+                    fillColor: const Color(0xFF090F1D),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14)),
+                onPressed: () async {
+                  if (_wallpaperCtrl.text.trim().isNotEmpty) {
+                    await widget.onSetWallpaperUrl(_wallpaperCtrl.text.trim());
+                  }
+                },
+                child: const Text('Apply', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              const SizedBox(width: 6),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: widget.accentColor,
+                  side: BorderSide(color: widget.accentColor.withOpacity(0.6)),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+                ),
+                onPressed: hasWp ? _openWallpaperAdjustDialog : null,
+                icon: const Icon(Icons.crop_rounded, size: 17),
+                label: const Text('Adjust'),
+              ),
+              const SizedBox(width: 6),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.redAccent,
+                  side: const BorderSide(color: Colors.redAccent),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                ),
+                onPressed: () {
+                  _wallpaperCtrl.clear();
+                  widget.onClearWallpaper();
+                },
+                child: const Text('Clear'),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         const Center(
           child: Text(
-            'Tip: Press D (or Ctrl+D) for Console | Ctrl+L (or F11) for Live Logs | Ctrl+Q to Quit Dev',
+            'Shortcuts: D (Control Center)  •  G (Guest QR)  •  Ctrl+L (Live Logs)',
             style: TextStyle(color: Colors.white38, fontSize: 11),
           ),
         ),
@@ -1629,6 +1653,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   children: [
                     _tabButton('console', Icons.dashboard_rounded, 'Console'),
                     _tabButton('ui_manager', Icons.grid_view_rounded, 'UI Manager'),
+                    _tabButton('apps', Icons.apps_rounded, 'Apps'),
                     _tabButton('settings', Icons.tune_rounded, 'Theme Settings'),
                     _tabButton('guest', Icons.qr_code_2_rounded, 'Guest Mode'),
                     _tabButton('profile', Icons.verified_user_rounded, 'Profile'),
@@ -1644,6 +1669,12 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                     children: [
                       if (_activeTab == 'console') _buildConsoleTab(),
                       if (_activeTab == 'ui_manager') _buildUiManagerTab(),
+                      if (_activeTab == 'apps')
+                        CastidoAppsTab(
+                          accentColor: widget.accentColor,
+                          onRunSystemTool: widget.onRunSystemTool,
+                          onAppsChanged: widget.onAppsChanged,
+                        ),
                       if (_activeTab == 'settings') _buildSettingsTab(),
                       if (_activeTab == 'guest') _buildGuestTab(),
                       if (_activeTab == 'profile') _buildProfileTab(),

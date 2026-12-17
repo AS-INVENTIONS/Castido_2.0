@@ -20,6 +20,7 @@ import 'theme_vault.dart';
 import 'theme_installer.dart';
 import 'guest_manager.dart';
 import 'qr_showcase.dart';
+import 'apps_manager.dart';
 import 'profile_manager.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -397,6 +398,22 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 'cmd': app['command'] ?? '',
               };
             }).toList();
+          }
+
+          final appsCfg = CastidoAppsManager.loadConfigSync();
+          if (appsCfg.hiddenFromHome.isNotEmpty) {
+            _apps.removeWhere((a) => appsCfg.hiddenFromHome.contains(a['name']));
+          }
+          for (final p in appsCfg.pinnedApps) {
+            final pName = (p['name'] ?? '').toString();
+            if (pName.isNotEmpty && !_apps.any((a) => a['name'] == pName)) {
+              _apps.add({
+                'name': pName,
+                'icon': p['icon'] ?? 'apps',
+                'color': _accentColor,
+                'cmd': p['command'] ?? '',
+              });
+            }
           }
 
           // Parse Theme Settings Schema & saved User Prefs
@@ -1392,6 +1409,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       case 'web': return Icons.language_rounded;
       case 'music': return Icons.music_note_rounded;
       case 'volume': return Icons.volume_up_rounded;
+      case 'apps': return Icons.apps_rounded;
       default: return Icons.play_arrow_rounded;
     }
   }
@@ -1808,6 +1826,7 @@ _requestOpenConsole(tab: 'guest');
                     _showLiveLogs = true;
                   }),
                   onGuestChanged: () => setState(() {}),
+                  onAppsChanged: () => _loadExternalJsonTheme(),
                   onShowPairingQrOnTv: () {
                     _pairingTvRefreshTimer?.cancel();
                     _pairingTvRefreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
