@@ -190,6 +190,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       onAction: (action, cmd) {
         _handleOverlayAction({'action': action, 'command': cmd});
       },
+      adminToken: _adminToken,
+      onActivateInstalledTheme: (entry) async {
+        await _activateVaultOrPresetEntry(entry, closeConsole: false);
+      },
     );
     _devServer.start();
   }
