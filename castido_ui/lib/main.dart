@@ -17,6 +17,7 @@ import 'security_guard.dart';
 import 'video_layer.dart';
 import 'audio_engine.dart';
 import 'theme_vault.dart';
+import 'theme_installer.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,6 +53,7 @@ class CastidoHomeScreen extends StatefulWidget {
 }
 
 class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindingObserver {
+  String _adminToken = "";
   late Timer _clockTimer;
   late CastidoDevServer _devServer;
   String _timeString = '';
@@ -138,6 +140,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   @override
   void initState() {
     super.initState();
+    _adminToken = _loadOrCreateAdminToken();
     WidgetsBinding.instance.addObserver(this);
     _audioEngine = CastidoAudioEngine();
     _loadActiveThemeMeta();
@@ -196,6 +199,38 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       },
     );
     _devServer.start();
+  }
+
+  String _loadOrCreateAdminToken() {
+    try {
+      final f = File(resolveCastidoPath('admin_token.txt'));
+      if (f.existsSync()) {
+        final t = f.readAsStringSync().trim();
+        if (t.isNotEmpty) return t;
+      }
+      final rnd = math.Random.secure();
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      final token = List.generate(16, (_) => chars[rnd.nextInt(chars.length)]).join();
+      f.writeAsStringSync(token);
+      return token;
+    } catch (_) {
+      return 'CASTIDO-ADMIN';
+    }
+  }
+
+  Future<void> _activateVaultOrPresetEntry(CastidoThemeEntry entry, {bool closeConsole = true}) async {
+    final f = File(entry.themeJsonPath);
+    if (await f.exists()) {
+      await _setActiveThemeMeta(entry.id, entry.themeBaseDir, entry.isBuiltIn);
+      await File(resolveCastidoPath('theme.json')).writeAsString(await f.readAsString());
+      setState(() => _manualWallpaperPath = '');
+      await _saveWallpaperConfig();
+      await _loadExternalJsonTheme();
+      if (closeConsole) {
+        setState(() => _showDebugConsole = false);
+        _focusNode.requestFocus();
+      }
+    }
   }
 
   void _loadFallbackDefaults() {
@@ -1384,6 +1419,16 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               // Hidden Developer Console Overlay
               if (_showDebugConsole)
                 CastidoDebugConsole(
+                  adminToken: _adminToken,
+                  onInstallThemeZip: (zipPath) async {
+                    final res = await CastidoThemeInstaller.installFromZipFile(zipPath);
+                    _notify(res.message);
+                    if (res.ok && res.entry != null) {
+                      await _activateVaultOrPresetEntry(res.entry!, closeConsole: true);
+                      return null;
+                    }
+                    return res.ok ? null : res.message;
+                  },
                   serverIp: _devServer.localIp,
                   serverPort: _devServer.port,
                   activeThemeId: _activeThemeId,
