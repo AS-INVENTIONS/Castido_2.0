@@ -3,11 +3,14 @@ import 'dart:io';
 import 'app_paths.dart';
 import 'castido_logger.dart';
 import 'security_guard.dart';
+import 'theme_installer.dart';
+import 'theme_vault.dart';
 
 class CastidoDevServer {
   HttpServer? _server;
   String localIp = '127.0.0.1';
   final int port;
+  final String adminToken;
 
   final Map<String, dynamic> Function() getStatus;
   final Future<String?> Function(String rawJson) onApplyThemeJson;
@@ -15,15 +18,18 @@ class CastidoDevServer {
   final Future<void> Function(String url) onApplyWallpaperUrl;
   final Future<void> Function(List<int> bytes) onUploadWallpaperBytes;
   final void Function(String? action, String? command) onAction;
+  final Future<void> Function(CastidoThemeEntry entry) onActivateInstalledTheme;
 
   CastidoDevServer({
     this.port = 2026,
+    required this.adminToken,
     required this.getStatus,
     required this.onApplyThemeJson,
     required this.onApplyPreset,
     required this.onApplyWallpaperUrl,
     required this.onUploadWallpaperBytes,
     required this.onAction,
+    required this.onActivateInstalledTheme,
   });
 
   Future<void> start() async {
@@ -54,7 +60,7 @@ class CastidoDevServer {
   void _addCors(HttpResponse res) {
     res.headers.set('Access-Control-Allow-Origin', '*');
     res.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.headers.set('Access-Control-Allow-Headers', 'Content-Type');
+    res.headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Castido-Admin-Token');
   }
 
   Future<void> _handleRequest(HttpRequest req) async {
@@ -92,6 +98,58 @@ class CastidoDevServer {
             ..sort();
         }
         res.write(jsonEncode({'presets': files}));
+      } else if (req.method == 'POST' && path == '/api/theme/install') {
+        res.headers.contentType = ContentType.json;
+        final tokenHdr = req.headers.value('x-castido-admin-token') ?? '';
+        if (adminToken.isEmpty || tokenHdr != adminToken) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Admin token required'}));
+        } else {
+          final budget = await CastidoThemeInstaller.computeDynamicBudget();
+          final tmpZip = File('${CastidoThemeVault.vaultRoot}/.upload_${DateTime.now().millisecondsSinceEpoch}.zip');
+          if (!await tmpZip.parent.exists()) await tmpZip.parent.create(recursive: true);
+          final sink = tmpZip.openWrite();
+          int received = 0;
+          bool aborted = false;
+          try {
+            await for (final chunk in req) {
+              received += chunk.length;
+              if (received > budget.maxExtractBytes) {
+                aborted = true;
+                break;
+              }
+              sink.add(chunk);
+            }
+            await sink.close();
+            if (aborted) {
+              if (await tmpZip.exists()) await tmpZip.delete();
+              res.statusCode = HttpStatus.requestEntityTooLarge;
+              res.write(jsonEncode({'ok': false, 'error': 'Upload exceeded system budget'}));
+            } else {
+              final result = await CastidoThemeInstaller.installFromZipFile(tmpZip.path);
+              if (await tmpZip.exists()) await tmpZip.delete();
+              if (!result.ok) {
+                res.statusCode = HttpStatus.badRequest;
+                res.write(jsonEncode({'ok': false, 'error': result.message}));
+              } else {
+                if (req.uri.queryParameters['activate'] == 'true' && result.entry != null) {
+                  await onActivateInstalledTheme(result.entry!);
+                }
+                res.write(jsonEncode({
+                  'ok': true,
+                  'message': result.message,
+                  'themeId': result.entry?.id,
+                  'themeName': result.entry?.name,
+                }));
+              }
+            }
+          } catch (err) {
+            try { await sink.close(); } catch (_) {}
+            if (await tmpZip.exists()) await tmpZip.delete();
+            res.statusCode = HttpStatus.internalServerError;
+            res.write(jsonEncode({'ok': false, 'error': err.toString()}));
+          }
+        }
       } else if (req.method == 'POST' && path == '/api/script') {
         final body = await utf8.decoder.bind(req).join();
         final data = jsonDecode(body);
