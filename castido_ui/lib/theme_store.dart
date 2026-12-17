@@ -113,6 +113,13 @@ class CastidoThemeStore {
       return ThemeInstallResult(ok: false, message: 'Invalid download URL.');
     }
 
+    // Instant Local Fallback: if bundle already exists locally in store/bundles, install directly!
+    final String localCandidate = resolveCastidoPath('store/bundles/${item.id}.zip');
+    if (File(localCandidate).existsSync()) {
+      CastidoLogger.info('Found local bundle cache for ${item.id}, installing directly...');
+      return await CastidoThemeInstaller.installFromZipFile(localCandidate);
+    }
+
     final budget = await CastidoThemeInstaller.computeDynamicBudget();
     final client = HttpClient();
 

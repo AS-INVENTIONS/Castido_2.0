@@ -342,35 +342,30 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
 
   Widget _tabButton(String id, IconData icon, String label) {
     final active = _activeTab == id;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
+    return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         onTap: () {
           if (id == 'ui_manager') _scanThemes();
           setState(() => _activeTab = id);
         },
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
-            color: active ? widget.accentColor.withOpacity(0.22) : const Color(0xFF131D33),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: active ? widget.accentColor : Colors.white12,
-              width: active ? 1.4 : 1.0,
-            ),
+            color: active ? widget.accentColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 16, color: active ? widget.accentColor : Colors.white60),
-              const SizedBox(width: 6),
+              Icon(icon, size: 14, color: active ? Colors.black : Colors.white60),
+              const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
-                  color: active ? widget.accentColor : Colors.white70,
+                  color: active ? Colors.black : Colors.white70,
                   fontWeight: FontWeight.bold,
-                  fontSize: 12,
+                  fontSize: 11.5,
                 ),
               ),
             ],
@@ -1646,17 +1641,22 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                 ],
               ),
               const SizedBox(height: 14),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF090F1D),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white10),
+                ),
                 child: Row(
                   children: [
                     _tabButton('console', Icons.dashboard_rounded, 'Console'),
-                    _tabButton('ui_manager', Icons.grid_view_rounded, 'UI Manager'),
+                    _tabButton('ui_manager', Icons.grid_view_rounded, 'Themes'),
                     _tabButton('apps', Icons.apps_rounded, 'Apps'),
-                    _tabButton('settings', Icons.tune_rounded, 'Theme Settings'),
-                    _tabButton('guest', Icons.qr_code_2_rounded, 'Guest Mode'),
+                    _tabButton('settings', Icons.tune_rounded, 'Settings'),
+                    _tabButton('guest', Icons.qr_code_2_rounded, 'Guest'),
                     _tabButton('profile', Icons.verified_user_rounded, 'Profile'),
-                    _tabButton('logs', Icons.terminal_rounded, 'Live Logs'),
+                    _tabButton('logs', Icons.terminal_rounded, 'Logs'),
                   ],
                 ),
               ),

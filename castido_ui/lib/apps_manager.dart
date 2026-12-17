@@ -10,12 +10,16 @@ class CastidoInstalledApp {
   final String execCmd;
   final String desktopPath;
   final String categories;
+  final String? iconName;
+  final String? resolvedIconPath;
 
   CastidoInstalledApp({
     required this.name,
     required this.execCmd,
     required this.desktopPath,
     required this.categories,
+    this.iconName,
+    this.resolvedIconPath,
   });
 }
 
@@ -81,6 +85,39 @@ class CastidoAppsManager {
     } catch (_) {}
   }
 
+  static String? resolveIcon(String? iconVal) {
+    if (iconVal == null || iconVal.trim().isEmpty) return null;
+    final clean = iconVal.trim();
+    if (clean.startsWith('/') && File(clean).existsSync()) return clean;
+
+    final nameOnly = clean.endsWith('.png') ? clean.substring(0, clean.length - 4) : clean;
+
+    final candidates = [
+      '/usr/share/pixmaps/$nameOnly.png',
+      '/usr/share/pixmaps/$nameOnly.xpm',
+      '/usr/share/pixmaps/$clean',
+      '/usr/share/icons/hicolor/48x48/apps/$nameOnly.png',
+      '/usr/share/icons/hicolor/64x64/apps/$nameOnly.png',
+      '/usr/share/icons/hicolor/128x128/apps/$nameOnly.png',
+      '/usr/share/icons/hicolor/256x256/apps/$nameOnly.png',
+      '/usr/share/icons/hicolor/32x32/apps/$nameOnly.png',
+    ];
+
+    for (final p in candidates) {
+      if (File(p).existsSync()) return p;
+    }
+
+    for (final theme in ['Mint-Y', 'Yaru', 'Adwaita', 'gnome', 'breeze', 'Papirus']) {
+      for (final size in ['48x48', '64x64', '32x32', 'apps']) {
+        final p = '/usr/share/icons/$theme/$size/apps/$nameOnly.png';
+        if (File(p).existsSync()) return p;
+        final p2 = '/usr/share/icons/$theme/$size/$nameOnly.png';
+        if (File(p2).existsSync()) return p2;
+      }
+    }
+    return null;
+  }
+
   static List<CastidoInstalledApp> scanDesktopApps() {
     final List<CastidoInstalledApp> apps = [];
     final Set<String> seenNames = {};
@@ -100,6 +137,7 @@ class CastidoAppsManager {
             String name = '';
             String exec = '';
             String cats = '';
+            String iconStr = '';
             bool noDisplay = false;
             bool inMain = false;
 
@@ -118,6 +156,8 @@ class CastidoAppsManager {
                 exec = line.substring(5).trim();
               } else if (line.startsWith('Categories=') && cats.isEmpty) {
                 cats = line.substring(11).trim();
+              } else if (line.startsWith('Icon=') && iconStr.isEmpty) {
+                iconStr = line.substring(5).trim();
               }
             }
 
@@ -130,6 +170,8 @@ class CastidoAppsManager {
               execCmd: cleanExec,
               desktopPath: ent.path,
               categories: cats,
+              iconName: iconStr,
+              resolvedIconPath: resolveIcon(iconStr),
             ));
           } catch (_) {}
         }
@@ -445,11 +487,27 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
               ),
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 17,
-                    backgroundColor: widget.accentColor.withOpacity(0.16),
-                    child: Icon(Icons.apps_rounded, size: 18, color: widget.accentColor),
-                  ),
+                  if (app.resolvedIconPath != null && File(app.resolvedIconPath!).existsSync())
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.file(
+                        File(app.resolvedIconPath!),
+                        width: 32,
+                        height: 32,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => CircleAvatar(
+                          radius: 16,
+                          backgroundColor: widget.accentColor.withOpacity(0.16),
+                          child: Icon(Icons.apps_rounded, size: 18, color: widget.accentColor),
+                        ),
+                      ),
+                    )
+                  else
+                    CircleAvatar(
+                      radius: 16,
+                      backgroundColor: widget.accentColor.withOpacity(0.16),
+                      child: Icon(Icons.apps_rounded, size: 18, color: widget.accentColor),
+                    ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
