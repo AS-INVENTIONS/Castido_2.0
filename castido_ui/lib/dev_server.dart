@@ -108,6 +108,7 @@ class CastidoDevServer {
               'allowVolume': cfg.allowVolume,
               'allowThemes': cfg.allowThemes,
               'allowWallpaper': cfg.allowWallpaper,
+              'allowKeyboard': cfg.allowKeyboard,
             },
             'themes': themes,
           }));
@@ -134,6 +135,27 @@ class CastidoDevServer {
           } else {
             res.statusCode = HttpStatus.forbidden;
             res.write(jsonEncode({'ok': false, 'error': 'Action not permitted for guests'}));
+          }
+        }
+      } else if (req.method == 'POST' && path == '/api/guest/keyboard') {
+        res.headers.contentType = ContentType.json;
+        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        if (!guestManager.isTokenValid(tok) || !guestManager.config.allowKeyboard) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Keyboard disabled for guests'}));
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          final kind = (data['kind'] ?? 'text').toString().toLowerCase();
+          final rawVal = (data['value'] ?? '').toString();
+          final cleanVal = rawVal.replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '');
+          final bounded = cleanVal.length > 120 ? cleanVal.substring(0, 120) : cleanVal;
+          if (const {'text', 'backspace', 'enter', 'clear', 'send'}.contains(kind)) {
+            onAction('guest_key_$kind', bounded);
+            res.write(jsonEncode({'ok': true}));
+          } else {
+            res.statusCode = HttpStatus.badRequest;
+            res.write(jsonEncode({'ok': false, 'error': 'Invalid keyboard action'}));
           }
         }
       } else if (req.method == 'POST' && path == '/api/guest/preset') {

@@ -511,6 +511,33 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     } else if (action == 'debug') {
       setState(() => _showDebugConsole = !_showDebugConsole);
       if (!_showDebugConsole) _focusNode.requestFocus();
+    } else if (action != null && action.startsWith('guest_key_')) {
+      final kind = action.substring('guest_key_'.length);
+      final val = (cmd ?? '').toString();
+      if (_engineMode == 'eval') {
+        setState(() {
+          if (kind == 'text') {
+            _evalSearchQuery = val;
+          } else if (kind == 'backspace') {
+            if (_evalSearchQuery.isNotEmpty) {
+              _evalSearchQuery = _evalSearchQuery.substring(0, _evalSearchQuery.length - 1);
+            }
+          } else if (kind == 'clear') {
+            _evalSearchQuery = '';
+          }
+        });
+      }
+      if (kind == 'send' && val.isNotEmpty) {
+        final safe = val.replaceAll(RegExp(r"[^a-zA-Z0-9 .,\-_@?!]"), '');
+        if (safe.isNotEmpty) {
+          Process.start('bash', ['-c', "command -v xdotool >/dev/null && xdotool type --clearmodifiers -- '$safe'"]);
+        }
+      } else if (kind == 'enter' && _engineMode == 'canvas' && _apps.isNotEmpty) {
+        _launchApp(_apps[_selectedIndex]);
+      } else if (kind == 'enter') {
+        Process.start('bash', ['-c', 'command -v xdotool >/dev/null && xdotool key Return']);
+      }
+      return;
     } else if (action == 'focus_search') {
       _focusNode.requestFocus();
       _notify("Search Active — Type on Keyboard!");

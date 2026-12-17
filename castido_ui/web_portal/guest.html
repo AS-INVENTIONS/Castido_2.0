@@ -46,6 +46,17 @@
       </div>
     </div>
 
+    <div id="kbCard" class="card hidden">
+      <div class="title">SAFE KEYBOARD (SEARCH & TEXT)</div>
+      <input id="kbInput" placeholder="Type here to search on TV..." oninput="gKey('text', this.value)">
+      <div class="row">
+        <button onclick="kbBackspace()">⌫ Back</button>
+        <button onclick="gKey('enter', '')">↵ Enter</button>
+        <button onclick="kbSendExternal()">Send to App</button>
+        <button onclick="kbClear()">✕ Clear</button>
+      </div>
+    </div>
+
     <div id="volCard" class="card hidden">
       <div class="title">TV AUDIO</div>
       <div class="row">
@@ -113,6 +124,7 @@ async function syncStatus() {
 
     const p = d.permissions || {};
     document.getElementById('dpadCard').classList.toggle('hidden', !p.allowDpad);
+    document.getElementById('kbCard').classList.toggle('hidden', !p.allowKeyboard);
     document.getElementById('volCard').classList.toggle('hidden', !p.allowVolume);
     document.getElementById('themesCard').classList.toggle('hidden', !p.allowThemes);
     document.getElementById('wpCard').classList.toggle('hidden', !p.allowWallpaper);
@@ -135,7 +147,29 @@ async function syncStatus() {
 
 async function gAct(a) {
   const r = await fetch('/api/guest/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: a }) });
+  if (r.status === 403) async function gKey(kind, val) {
+  const r = await fetch('/api/guest/keyboard', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: kind, value: val }) });
   if (r.status === 403) syncStatus();
+}
+function kbBackspace() {
+  const el = document.getElementById('kbInput');
+  if (el.value.length > 0) {
+    el.value = el.value.slice(0, -1);
+    gKey('text', el.value);
+  } else {
+    gKey('backspace', '');
+  }
+}
+function kbSendExternal() {
+  const el = document.getElementById('kbInput');
+  gKey('send', el.value);
+}
+function kbClear() {
+  document.getElementById('kbInput').value = '';
+  gKey('clear', '');
+}
+
+syncStatus();
 }
 
 async function gWallpaper() {

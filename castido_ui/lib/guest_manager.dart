@@ -14,6 +14,7 @@ class CastidoGuestConfig {
   bool allowVolume;
   bool allowThemes;
   bool allowWallpaper;
+  bool allowKeyboard;
 
   CastidoGuestConfig({
     this.enabled = false,
@@ -24,6 +25,7 @@ class CastidoGuestConfig {
     this.allowVolume = true,
     this.allowThemes = false,
     this.allowWallpaper = false,
+    this.allowKeyboard = true,
   });
 
   Map<String, dynamic> toJson() => {
@@ -35,6 +37,7 @@ class CastidoGuestConfig {
         'allowVolume': allowVolume,
         'allowThemes': allowThemes,
         'allowWallpaper': allowWallpaper,
+        'allowKeyboard': allowKeyboard,
       };
 
   factory CastidoGuestConfig.fromJson(Map<String, dynamic> j) {
@@ -47,6 +50,7 @@ class CastidoGuestConfig {
       allowVolume: j['allowVolume'] != false,
       allowThemes: j['allowThemes'] == true,
       allowWallpaper: j['allowWallpaper'] == true,
+      allowKeyboard: j['allowKeyboard'] != false,
     );
   }
 }
@@ -125,11 +129,13 @@ class CastidoGuestManager {
     bool? allowVolume,
     bool? allowThemes,
     bool? allowWallpaper,
+    bool? allowKeyboard,
   }) async {
     if (allowDpad != null) config.allowDpad = allowDpad;
     if (allowVolume != null) config.allowVolume = allowVolume;
     if (allowThemes != null) config.allowThemes = allowThemes;
     if (allowWallpaper != null) config.allowWallpaper = allowWallpaper;
+    if (allowKeyboard != null) config.allowKeyboard = allowKeyboard;
     await save();
   }
 

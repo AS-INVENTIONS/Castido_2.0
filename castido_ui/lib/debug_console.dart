@@ -977,6 +977,16 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               ),
               SwitchListTile(
                 activeColor: widget.accentColor,
+                title: const Text('Allow Keyboard Input (Safe Search & Text)', style: TextStyle(color: Colors.white, fontSize: 13)),
+                value: cfg.allowKeyboard,
+                onChanged: (v) async {
+                  await widget.guestManager.updatePermissions(allowKeyboard: v);
+                  setState(() {});
+                  widget.onGuestChanged();
+                },
+              ),
+              SwitchListTile(
+                activeColor: widget.accentColor,
                 title: const Text('Allow TV Volume Controls (Vol -, Mute, Vol +)', style: TextStyle(color: Colors.white, fontSize: 13)),
                 value: cfg.allowVolume,
                 onChanged: (v) async {
@@ -1013,7 +1023,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Always locked for Guests: Power Off, Reboot, Terminal, Raw .dart Scripts & .zip Install.',
+                        'Always locked for Guests: Mouse/Trackpad (Admin App Only), Power Off, Reboot, Terminal, Scripts & .zip Install.',
                         style: TextStyle(color: Colors.white54, fontSize: 11),
                       ),
                     ),
