@@ -7,23 +7,77 @@
 <style>
   :root { --accent: #00F5D4; --bg: #050811; --card: #0f172a; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body { background: var(--bg); color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 18px; text-align: center; }
+  body { background: var(--bg); color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 16px; text-align: center; }
   h2 { color: var(--accent); letter-spacing: 2px; margin: 4px 0; font-size: 22px; }
-  .sub { font-size: 11px; color: #64748b; letter-spacing: 2px; margin-bottom: 16px; }
-  .pill { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-bottom: 14px; background: #0f172a; border: 1px solid #1e293b; color: #94a3b8; }
+  .sub { font-size: 11px; color: #64748b; letter-spacing: 2px; margin-bottom: 14px; }
+  .pill { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-bottom: 12px; background: #0f172a; border: 1px solid #1e293b; color: #94a3b8; transition: all .2s; }
   .pill.ok { border-color: #38ef7d55; color: #38ef7d; }
-  .pill.err { border-color: #ef444466; color: #f87171; }
-  .card { background: var(--card); border: 1px solid #1e293b; border-radius: 18px; padding: 16px; max-width: 420px; margin: 12px auto; }
-  .title { font-size: 11px; color: #94a3b8; letter-spacing: 1.5px; margin-bottom: 12px; font-weight: 700; }
+  .pill.err { border-color: #ef444488; color: #f87171; background: #2a0a0e; }
+  .card { background: var(--card); border: 1px solid #1e293b; border-radius: 18px; padding: 14px; max-width: 440px; margin: 12px auto; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .title { font-size: 11px; color: #94a3b8; letter-spacing: 1.5px; font-weight: 700; margin: 0; }
+  .swap-btn { padding: 6px 11px; font-size: 11px; border-radius: 999px; background: #0b1324; border: 1px solid #00f5d466; color: var(--accent); font-weight: 800; cursor: pointer; }
   .dpad { display: grid; grid-template-columns: repeat(3, 70px); gap: 12px; justify-content: center; margin: 6px 0; }
-  button { background: #1e293b; color: var(--accent); border: 1px solid #00f5d444; border-radius: 14px; padding: 15px 12px; font-weight: 800; font-size: 16px; cursor: pointer; transition: transform .08s, background .12s; }
+  button { background: #1e293b; color: var(--accent); border: 1px solid #00f5d444; border-radius: 14px; padding: 13px 10px; font-weight: 800; font-size: 15px; cursor: pointer; transition: transform .08s, background .12s; }
   button:active { background: var(--accent); color: #000; transform: scale(0.96); }
   .okbtn { background: #00f5d422; font-size: 14px; border-color: var(--accent); }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-  .row button { flex: 1; min-width: 84px; font-size: 14px; padding: 12px; }
-  input { width: 100%; background: #020617; color: #e2e8f0; border: 1px solid #334155; border-radius: 12px; padding: 12px; margin: 6px 0 10px; font-size: 14px; }
-  .hidden { display: none; }
-  .touchpad { height: 170px; background: radial-gradient(circle at center, #0f1f3d, #020617); border: 1px dashed #00f5d466; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 12px; font-weight: 700; letter-spacing: 1px; touch-action: none; user-select: none; margin-bottom: 10px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .row button { flex: 1; min-width: 72px; font-size: 12.5px; padding: 10px 8px; }
+  input { width: 100%; background: #020617; color: #e2e8f0; border: 1px solid #334155; border-radius: 12px; padding: 11px 12px; margin: 4px 0 10px; font-size: 14px; }
+  .hidden { display: none !important; }
+  .touchpad {
+    position: relative;
+    overflow: hidden;
+    height: 196px;
+    background: radial-gradient(circle at center, #080d17 0%, #020408 100%);
+    border: 1px solid #1e293b;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    touch-action: none;
+    user-select: none;
+    margin-bottom: 10px;
+    box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.85);
+  }
+  .touch-orb {
+    position: absolute;
+    width: 74px;
+    height: 74px;
+    margin-left: -37px;
+    margin-top: -37px;
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(0.6);
+    background: radial-gradient(circle, rgba(255,255,255,0.42) 0%, rgba(0,245,212,0.28) 42%, rgba(0,245,212,0.0) 72%);
+    box-shadow: 0 0 22px rgba(0, 245, 212, 0.35);
+    transition: opacity 0.14s ease, transform 0.14s ease;
+  }
+  .touch-orb.active { opacity: 1; transform: scale(1.0); }
+  .touch-orb.rclick {
+    background: radial-gradient(circle, rgba(255,255,255,0.55) 0%, rgba(251,191,36,0.45) 45%, rgba(251,191,36,0.0) 75%);
+    transform: scale(1.22);
+  }
+  .kbd-grid { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .kbd-row { display: flex; gap: 4px; justify-content: center; }
+  .kbd-key {
+    flex: 1;
+    padding: 10px 2px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 700;
+    background: #0b1324;
+    color: #e2e8f0;
+    border: 1px solid #1e293b;
+    min-width: 0;
+  }
+  .kbd-key.wide { flex: 1.7; color: var(--accent); border-color: #00f5d444; }
+  .kbd-key.space { flex: 4; }
   .locked-box { max-width: 400px; margin: 40px auto; padding: 26px; background: #19090b; border: 1px solid #ef444466; border-radius: 18px; color: #fca5a5; }
 </style>
 </head>
@@ -38,8 +92,41 @@
   </div>
 
   <div id="remoteView" class="hidden">
+    <!-- Touchpad + Custom Keyboard Swap Card -->
+    <div id="touchOrKbCard" class="card hidden">
+      <div class="card-head">
+        <span id="surfaceTitle" class="title">VIRTUAL TOUCHPAD</span>
+        <button id="swapKbBtn" class="swap-btn hidden" onclick="toggleSurfaceMode()">⌨ Keyboard</button>
+      </div>
+
+      <div id="touchpadPane" class="hidden">
+        <div id="touchArea" class="touchpad">
+          <div id="touchOrb" class="touch-orb"></div>
+          <span>SLIDE: MOVE • TAP: CLICK • 2x TAP: DBL • HOLD: RIGHT-CLICK</span>
+        </div>
+        <div class="row">
+          <button onclick="gMouse({kind:'click',button:1})">Left</button>
+          <button onclick="gMouse({kind:'click',button:1,double:true})">2x Click</button>
+          <button onclick="gMouse({kind:'click',button:3})">Right Click</button>
+          <button onclick="gMouse({kind:'scroll',dir:'up'})">▲</button>
+          <button onclick="gMouse({kind:'scroll',dir:'down'})">▼</button>
+        </div>
+      </div>
+
+      <div id="kbPane" class="hidden">
+        <input id="kbInput" placeholder="Type text to search or send to app..." oninput="gKey('text', this.value)">
+        <div class="row" style="margin-bottom:8px;">
+          <button onclick="kbBackspace()">⌫ Back</button>
+          <button onclick="gKey('enter', '')">↵ Enter</button>
+          <button onclick="kbSendExternal()">Send to App</button>
+          <button onclick="kbClear()">✕ Clear</button>
+        </div>
+        <div id="softKbd" class="kbd-grid"></div>
+      </div>
+    </div>
+
     <div id="dpadCard" class="card hidden">
-      <div class="title">NAVIGATION</div>
+      <div class="title" style="margin-bottom:10px;">NAVIGATION</div>
       <div class="dpad">
         <div></div><button onclick="gAct('up')">▲</button><div></div>
         <button onclick="gAct('left')">◀</button><button class="okbtn" onclick="gAct('select')">OK</button><button onclick="gAct('right')">▶</button>
@@ -47,30 +134,8 @@
       </div>
     </div>
 
-    <div id="touchpadCard" class="card hidden">
-      <div class="title">VIRTUAL TOUCHPAD (EXECUTION-GATED)</div>
-      <div id="touchArea" class="touchpad">SLIDE TO MOVE • TAP TO CLICK</div>
-      <div class="row">
-        <button onclick="gMouse({kind:'click',button:1})">Left Click</button>
-        <button onclick="gMouse({kind:'click',button:3})">Right Click</button>
-        <button onclick="gMouse({kind:'scroll',dir:'up'})">▲ Scroll</button>
-        <button onclick="gMouse({kind:'scroll',dir:'down'})">▼ Scroll</button>
-      </div>
-    </div>
-
-    <div id="kbCard" class="card hidden">
-      <div class="title">SAFE KEYBOARD (SEARCH &amp; TEXT)</div>
-      <input id="kbInput" placeholder="Type here to search on TV..." oninput="gKey('text', this.value)">
-      <div class="row">
-        <button onclick="kbBackspace()">⌫ Back</button>
-        <button onclick="gKey('enter', '')">↵ Enter</button>
-        <button onclick="kbSendExternal()">Send to App</button>
-        <button onclick="kbClear()">✕ Clear</button>
-      </div>
-    </div>
-
     <div id="volCard" class="card hidden">
-      <div class="title">TV AUDIO</div>
+      <div class="title" style="margin-bottom:10px;">TV AUDIO</div>
       <div class="row">
         <button onclick="gAct('vol_down')">🔉 Vol -</button>
         <button onclick="gAct('vol_mute')">🔇 Mute</button>
@@ -79,12 +144,12 @@
     </div>
 
     <div id="themesCard" class="card hidden">
-      <div class="title">THEMES</div>
+      <div class="title" style="margin-bottom:10px;">THEMES</div>
       <div id="themeList" class="row">Loading...</div>
     </div>
 
     <div id="wpCard" class="card hidden">
-      <div class="title">SUGGEST WALLPAPER URL</div>
+      <div class="title" style="margin-bottom:10px;">SUGGEST WALLPAPER URL</div>
       <input id="wpInput" placeholder="https://... image link">
       <button style="width:100%" onclick="gWallpaper()">Apply Wallpaper</button>
     </div>
@@ -100,8 +165,40 @@ if (token) {
   token = localStorage.getItem('castido_guest_token') || '';
 }
 
+let perms = { allowTouchpad: false, allowKeyboard: false };
+let surfaceMode = 'touchpad';
+
 function hdrs() {
   return { 'Content-Type': 'application/json', 'X-Castido-Guest-Token': token };
+}
+
+function renderSurfaceMode() {
+  const card = document.getElementById('touchOrKbCard');
+  const tp = document.getElementById('touchpadPane');
+  const kb = document.getElementById('kbPane');
+  const swapBtn = document.getElementById('swapKbBtn');
+  const title = document.getElementById('surfaceTitle');
+
+  const canTp = !!perms.allowTouchpad;
+  const canKb = !!perms.allowKeyboard;
+  if (!canTp && !canKb) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  if (canTp && !canKb) surfaceMode = 'touchpad';
+  if (!canTp && canKb) surfaceMode = 'keyboard';
+
+  swapBtn.classList.toggle('hidden', !(canTp && canKb));
+  tp.classList.toggle('hidden', surfaceMode !== 'touchpad');
+  kb.classList.toggle('hidden', surfaceMode !== 'keyboard');
+  title.textContent = surfaceMode === 'touchpad' ? 'VIRTUAL TOUCHPAD' : 'CUSTOM SAFE KEYBOARD';
+  swapBtn.textContent = surfaceMode === 'touchpad' ? '⌨ Keyboard' : '🖱 Touchpad';
+}
+
+function toggleSurfaceMode() {
+  surfaceMode = surfaceMode === 'touchpad' ? 'keyboard' : 'touchpad';
+  renderSurfaceMode();
 }
 
 async function syncStatus() {
@@ -135,9 +232,9 @@ async function syncStatus() {
     remote.classList.remove('hidden');
 
     const p = d.permissions || {};
+    perms = p;
+    renderSurfaceMode();
     document.getElementById('dpadCard').classList.toggle('hidden', !p.allowDpad);
-    document.getElementById('touchpadCard').classList.toggle('hidden', !p.allowTouchpad);
-    document.getElementById('kbCard').classList.toggle('hidden', !p.allowKeyboard);
     document.getElementById('volCard').classList.toggle('hidden', !p.allowVolume);
     document.getElementById('themesCard').classList.toggle('hidden', !p.allowThemes);
     document.getElementById('wpCard').classList.toggle('hidden', !p.allowWallpaper);
@@ -160,7 +257,10 @@ async function syncStatus() {
 
 async function gAct(a) {
   const r = await fetch('/api/guest/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: a }) });
-  if (r.status === 403) async function gMouse(payload) {
+  if (r.status === 403) syncStatus();
+}
+
+async function gMouse(payload) {
   const r = await fetch('/api/guest/mouse', { method: 'POST', headers: hdrs(), body: JSON.stringify(payload) });
   if (r.status === 403) {
     const d = await r.json().catch(() => ({}));
@@ -171,43 +271,15 @@ async function gAct(a) {
   }
 }
 
-(function initTouchpad() {
-  const area = document.getElementById('touchArea');
-  if (!area) return;
-  let lastX = null, lastY = null, accX = 0, accY = 0, moved = false, lastSent = 0;
-  area.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) return;
-    lastX = e.touches[0].clientX;
-    lastY = e.touches[0].clientY;
-    accX = 0; accY = 0; moved = false;
-  }, { passive: true });
-  area.addEventListener('touchmove', (e) => {
-    if (e.touches.length !== 1 || lastX === null) return;
-    e.preventDefault();
-    const x = e.touches[0].clientX, y = e.touches[0].clientY;
-    const dx = x - lastX, dy = y - lastY;
-    lastX = x; lastY = y;
-    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
-    accX += dx * 1.65; accY += dy * 1.65;
-    const now = Date.now();
-    if (now - lastSent >= 45 && (Math.abs(accX) >= 1 || Math.abs(accY) >= 1)) {
-      const sx = Math.round(accX), sy = Math.round(accY);
-      accX = 0; accY = 0; lastSent = now;
-      gMouse({ kind: 'move', dx: sx, dy: sy });
-    }
-  }, { passive: false });
-  area.addEventListener('touchend', () => {
-    if (!moved) gMouse({ kind: 'click', button: 1 });
-    lastX = null; lastY = null;
-  });
-})();
-
-syncStatus();
-}
-
 async function gKey(kind, val) {
   const r = await fetch('/api/guest/keyboard', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: kind, value: val }) });
-  if (r.status === 403) syncStatus();
+  if (r.status === 403) {
+    const d = await r.json().catch(() => ({}));
+    const pill = document.getElementById('statusPill');
+    pill.className = 'pill err';
+    pill.textContent = d.error || 'Blocked!';
+    setTimeout(syncStatus, 1800);
+  }
 }
 
 function kbBackspace() {
@@ -222,13 +294,162 @@ function kbBackspace() {
 
 function kbSendExternal() {
   const el = document.getElementById('kbInput');
-  gKey('send', el.value);
+  if (el.value) gKey('send', el.value);
 }
 
 function kbClear() {
   document.getElementById('kbInput').value = '';
   gKey('clear', '');
 }
+
+function kbPressChar(ch) {
+  const el = document.getElementById('kbInput');
+  el.value += ch;
+  gKey('text', el.value);
+}
+
+(function buildSoftKeyboard() {
+  const box = document.getElementById('softKbd');
+  if (!box) return;
+  const rows = [
+    ['q','w','e','r','t','y','u','i','o','p'],
+    ['a','s','d','f','g','h','j','k','l'],
+    ['z','x','c','v','b','n','m','⌫'],
+    ['SPACE','SEND','↵']
+  ];
+  rows.forEach(r => {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'kbd-row';
+    r.forEach(k => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'kbd-key';
+      if (k === 'SPACE') {
+        btn.classList.add('space');
+        btn.textContent = 'Space';
+        btn.onclick = () => kbPressChar(' ');
+      } else if (k === 'SEND') {
+        btn.classList.add('wide');
+        btn.textContent = 'Send';
+        btn.onclick = kbSendExternal;
+      } else if (k === '⌫') {
+        btn.classList.add('wide');
+        btn.textContent = '⌫';
+        btn.onclick = kbBackspace;
+      } else if (k === '↵') {
+        btn.classList.add('wide');
+        btn.textContent = '↵';
+        btn.onclick = () => gKey('enter', '');
+      } else {
+        btn.textContent = k;
+        btn.onclick = () => kbPressChar(k);
+      }
+      rowEl.appendChild(btn);
+    });
+    box.appendChild(rowEl);
+  });
+})();
+
+(function initTouchpad() {
+  const area = document.getElementById('touchArea');
+  const orb = document.getElementById('touchOrb');
+  if (!area || !orb) return;
+
+  let lastX = null, lastY = null, accX = 0, accY = 0;
+  let moved = false, longPressed = false, lastSent = 0, lastTapAt = 0;
+  let holdTimer = null, singleTapTimer = null;
+
+  function placeOrb(clientX, clientY) {
+    const rect = area.getBoundingClientRect();
+    orb.style.left = (clientX - rect.left) + 'px';
+    orb.style.top = (clientY - rect.top) + 'px';
+  }
+
+  function startPointer(clientX, clientY) {
+    lastX = clientX;
+    lastY = clientY;
+    accX = 0; accY = 0;
+    moved = false;
+    longPressed = false;
+    placeOrb(clientX, clientY);
+    orb.classList.remove('rclick');
+    orb.classList.add('active');
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      if (!moved) {
+        longPressed = true;
+        orb.classList.add('rclick');
+        gMouse({ kind: 'click', button: 3 });
+      }
+    }, 480);
+  }
+
+  function movePointer(clientX, clientY) {
+    if (lastX === null) return;
+    placeOrb(clientX, clientY);
+    const dx = clientX - lastX;
+    const dy = clientY - lastY;
+    lastX = clientX;
+    lastY = clientY;
+    if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5) {
+      moved = true;
+      clearTimeout(holdTimer);
+    }
+    accX += dx * 1.75;
+    accY += dy * 1.75;
+    const now = Date.now();
+    if (now - lastSent >= 40 && (Math.abs(accX) >= 1 || Math.abs(accY) >= 1)) {
+      const sx = Math.round(accX), sy = Math.round(accY);
+      accX = 0; accY = 0; lastSent = now;
+      gMouse({ kind: 'move', dx: sx, dy: sy });
+    }
+  }
+
+  function endPointer() {
+    clearTimeout(holdTimer);
+    orb.classList.remove('active', 'rclick');
+    if (lastX === null) return;
+    lastX = null; lastY = null;
+    if (!moved && !longPressed) {
+      const now = Date.now();
+      if (now - lastTapAt < 270) {
+        clearTimeout(singleTapTimer);
+        lastTapAt = 0;
+        gMouse({ kind: 'click', button: 1, double: true });
+      } else {
+        lastTapAt = now;
+        singleTapTimer = setTimeout(() => {
+          gMouse({ kind: 'click', button: 1 });
+        }, 230);
+      }
+    }
+  }
+
+  area.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    startPointer(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+  area.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 1 || lastX === null) return;
+    e.preventDefault();
+    movePointer(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: false });
+  area.addEventListener('touchend', endPointer);
+  area.addEventListener('touchcancel', endPointer);
+
+  // Also support mouse drag when testing from desktop browser!
+  let mouseDown = false;
+  area.addEventListener('mousedown', (e) => {
+    mouseDown = true;
+    startPointer(e.clientX, e.clientY);
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (mouseDown) movePointer(e.clientX, e.clientY);
+  });
+  window.addEventListener('mouseup', () => {
+    if (mouseDown) { mouseDown = false; endPointer(); }
+  });
+})();
 
 async function gWallpaper() {
   const u = document.getElementById('wpInput').value.trim();
