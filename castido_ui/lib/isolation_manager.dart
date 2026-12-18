@@ -137,7 +137,39 @@ class CastidoIsolationManager {
     );
   }
 
-  /// Ensures Guest D-Pad cannot inject xdotool typing into Admin Terminals,
+  /// Classifies the currently focused X11 window for Guest Input Execution Gate.
+  /// Returns 'castido', 'media', or 'blocked' (Terminals, File Managers, Admin tools).
+  static Future<String> classifyActiveX11Window() async {
+    try {
+      final idRes = await Process.run('xdotool', ['getactivewindow']);
+      if (idRes.exitCode != 0) return 'blocked';
+      final winId = idRes.stdout.toString().trim();
+      if (winId.isEmpty) return 'blocked';
+
+      final clsRes = await Process.run('xdotool', ['getwindowclassname', winId]);
+      final nameRes = await Process.run('xdotool', ['getwindowname', winId]);
+      final combined = '${clsRes.stdout} ${nameRes.stdout}'.toLowerCase();
+
+      if (combined.contains('castido')) {
+        return 'castido';
+      }
+      for (final bad in _blockedWindowTokens) {
+        if (combined.contains(bad)) {
+          return 'blocked';
+        }
+      }
+      for (final good in _allowedGuestWindowTokens) {
+        if (combined.contains(good)) {
+          return 'media';
+        }
+      }
+      return 'blocked';
+    } catch (_) {
+      return 'blocked';
+    }
+  }
+
+  /// Ensures Guest remote cannot inject xdotool typing into Admin Terminals,
   /// File Managers, or Castido itself.
   static Future<bool> isActiveX11WindowSafeForGuestInput() async {
     try {

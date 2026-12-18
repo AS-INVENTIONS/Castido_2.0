@@ -15,6 +15,7 @@ class CastidoGuestConfig {
   bool allowThemes;
   bool allowWallpaper;
   bool allowKeyboard;
+  bool allowTouchpad;
 
   CastidoGuestConfig({
     this.enabled = false,
@@ -26,6 +27,7 @@ class CastidoGuestConfig {
     this.allowThemes = false,
     this.allowWallpaper = false,
     this.allowKeyboard = true,
+    this.allowTouchpad = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -38,6 +40,7 @@ class CastidoGuestConfig {
         'allowThemes': allowThemes,
         'allowWallpaper': allowWallpaper,
         'allowKeyboard': allowKeyboard,
+        'allowTouchpad': allowTouchpad,
       };
 
   factory CastidoGuestConfig.fromJson(Map<String, dynamic> j) {
@@ -51,6 +54,7 @@ class CastidoGuestConfig {
       allowThemes: j['allowThemes'] == true,
       allowWallpaper: j['allowWallpaper'] == true,
       allowKeyboard: j['allowKeyboard'] != false,
+      allowTouchpad: j['allowTouchpad'] == true,
     );
   }
 }
@@ -130,12 +134,14 @@ class CastidoGuestManager {
     bool? allowThemes,
     bool? allowWallpaper,
     bool? allowKeyboard,
+    bool? allowTouchpad,
   }) async {
     if (allowDpad != null) config.allowDpad = allowDpad;
     if (allowVolume != null) config.allowVolume = allowVolume;
     if (allowThemes != null) config.allowThemes = allowThemes;
     if (allowWallpaper != null) config.allowWallpaper = allowWallpaper;
     if (allowKeyboard != null) config.allowKeyboard = allowKeyboard;
+    if (allowTouchpad != null) config.allowTouchpad = allowTouchpad;
     await save();
   }
 

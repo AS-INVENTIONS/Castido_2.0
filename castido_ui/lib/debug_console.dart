@@ -898,6 +898,17 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               ),
               SwitchListTile(
                 activeColor: widget.accentColor,
+                title: const Text('Allow Virtual Touchpad (Execution-Gated Mouse)', style: TextStyle(color: Colors.white, fontSize: 13)),
+                subtitle: const Text('Blocks clicks on Terminals, Debug Console & Admin Zones (Permission Denied!)', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                value: cfg.allowTouchpad,
+                onChanged: (v) async {
+                  await widget.guestManager.updatePermissions(allowTouchpad: v);
+                  setState(() {});
+                  widget.onGuestChanged();
+                },
+              ),
+              SwitchListTile(
+                activeColor: widget.accentColor,
                 title: const Text('Allow Keyboard Input (Safe Search & Text)', style: TextStyle(color: Colors.white, fontSize: 13)),
                 value: cfg.allowKeyboard,
                 onChanged: (v) async {
@@ -944,7 +955,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Always locked for Guests: Mouse/Trackpad (Admin App Only), Power Off, Reboot, Terminal, Scripts & .zip Install.',
+                        'Always locked for Guests: Admin Terminal, Debug Console, Settings, Power Off, Reboot, Scripts & .zip Install.',
                         style: TextStyle(color: Colors.white54, fontSize: 11),
                       ),
                     ),
@@ -1002,7 +1013,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Active Protections: Mouse/Trackpad 403 for Guests • Terminal/Console Input Shield • Safe App Whitelist',
+                'Active Protections: Execution Gate + Permission Denied Popup • Terminal/Logo Shield • Kernel UID Ready',
                 style: TextStyle(color: Colors.white54, fontSize: 11),
               ),
             ],

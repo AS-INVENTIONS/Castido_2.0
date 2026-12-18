@@ -23,6 +23,7 @@
   .row button { flex: 1; min-width: 84px; font-size: 14px; padding: 12px; }
   input { width: 100%; background: #020617; color: #e2e8f0; border: 1px solid #334155; border-radius: 12px; padding: 12px; margin: 6px 0 10px; font-size: 14px; }
   .hidden { display: none; }
+  .touchpad { height: 170px; background: radial-gradient(circle at center, #0f1f3d, #020617); border: 1px dashed #00f5d466; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 12px; font-weight: 700; letter-spacing: 1px; touch-action: none; user-select: none; margin-bottom: 10px; }
   .locked-box { max-width: 400px; margin: 40px auto; padding: 26px; background: #19090b; border: 1px solid #ef444466; border-radius: 18px; color: #fca5a5; }
 </style>
 </head>
@@ -43,6 +44,17 @@
         <div></div><button onclick="gAct('up')">▲</button><div></div>
         <button onclick="gAct('left')">◀</button><button class="okbtn" onclick="gAct('select')">OK</button><button onclick="gAct('right')">▶</button>
         <div></div><button onclick="gAct('down')">▼</button><div></div>
+      </div>
+    </div>
+
+    <div id="touchpadCard" class="card hidden">
+      <div class="title">VIRTUAL TOUCHPAD (EXECUTION-GATED)</div>
+      <div id="touchArea" class="touchpad">SLIDE TO MOVE • TAP TO CLICK</div>
+      <div class="row">
+        <button onclick="gMouse({kind:'click',button:1})">Left Click</button>
+        <button onclick="gMouse({kind:'click',button:3})">Right Click</button>
+        <button onclick="gMouse({kind:'scroll',dir:'up'})">▲ Scroll</button>
+        <button onclick="gMouse({kind:'scroll',dir:'down'})">▼ Scroll</button>
       </div>
     </div>
 
@@ -124,6 +136,7 @@ async function syncStatus() {
 
     const p = d.permissions || {};
     document.getElementById('dpadCard').classList.toggle('hidden', !p.allowDpad);
+    document.getElementById('touchpadCard').classList.toggle('hidden', !p.allowTouchpad);
     document.getElementById('kbCard').classList.toggle('hidden', !p.allowKeyboard);
     document.getElementById('volCard').classList.toggle('hidden', !p.allowVolume);
     document.getElementById('themesCard').classList.toggle('hidden', !p.allowThemes);
@@ -147,7 +160,49 @@ async function syncStatus() {
 
 async function gAct(a) {
   const r = await fetch('/api/guest/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: a }) });
-  if (r.status === 403) syncStatus();
+  if (r.status === 403) async function gMouse(payload) {
+  const r = await fetch('/api/guest/mouse', { method: 'POST', headers: hdrs(), body: JSON.stringify(payload) });
+  if (r.status === 403) {
+    const d = await r.json().catch(() => ({}));
+    const pill = document.getElementById('statusPill');
+    pill.className = 'pill err';
+    pill.textContent = d.error || 'Permission Denied!';
+    setTimeout(syncStatus, 1800);
+  }
+}
+
+(function initTouchpad() {
+  const area = document.getElementById('touchArea');
+  if (!area) return;
+  let lastX = null, lastY = null, accX = 0, accY = 0, moved = false, lastSent = 0;
+  area.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    lastX = e.touches[0].clientX;
+    lastY = e.touches[0].clientY;
+    accX = 0; accY = 0; moved = false;
+  }, { passive: true });
+  area.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 1 || lastX === null) return;
+    e.preventDefault();
+    const x = e.touches[0].clientX, y = e.touches[0].clientY;
+    const dx = x - lastX, dy = y - lastY;
+    lastX = x; lastY = y;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+    accX += dx * 1.65; accY += dy * 1.65;
+    const now = Date.now();
+    if (now - lastSent >= 45 && (Math.abs(accX) >= 1 || Math.abs(accY) >= 1)) {
+      const sx = Math.round(accX), sy = Math.round(accY);
+      accX = 0; accY = 0; lastSent = now;
+      gMouse({ kind: 'move', dx: sx, dy: sy });
+    }
+  }, { passive: false });
+  area.addEventListener('touchend', () => {
+    if (!moved) gMouse({ kind: 'click', button: 1 });
+    lastX = null; lastY = null;
+  });
+})();
+
+syncStatus();
 }
 
 async function gKey(kind, val) {

@@ -129,6 +129,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   int _volumeOsdPercent = 50;
   bool _volumeOsdMuted = false;
   Timer? _volumeOsdTimer;
+  String? _permissionDeniedMsg;
+  Timer? _permissionDeniedTimer;
+  DateTime _lastGuestPointerAt = DateTime.fromMillisecondsSinceEpoch(0);
   String _wallpaperFit = "cover";
   double _wallpaperAlignX = 0.0;
   double _wallpaperAlignY = 0.0;
@@ -236,6 +239,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       onActivateInstalledTheme: (entry) async {
         await _activateVaultOrPresetEntry(entry, closeConsole: false);
       },
+      onGuestMouse: _handleGuestMouseInput,
     );
     _devServer.start();
   }
@@ -564,7 +568,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
     if (asGuest && !CastidoIsolationManager.isCommandAllowedForGuest(cmd)) {
       CastidoLogger.warn('Security: Blocked guest launch of restricted command: $cmd');
-      _notify("Blocked: Restricted in Guest Mode!");
+      _triggerPermissionDenied("Restricted Admin App / System Command");
       return;
     }
     String prepared = CastidoKioskTools.prepareCommand(
@@ -633,6 +637,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           CastidoIsolationManager.isActiveX11WindowSafeForGuestInput().then((isSafeWin) {
             if (isSafeWin) {
               Process.start('xdotool', ['type', '--clearmodifiers', '--', safe]);
+            } else {
+              _triggerPermissionDenied('Guest Typing Blocked on Admin Terminal / Window');
             }
           });
         }
@@ -691,6 +697,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _bootSplashCtrl.dispose();
     _clockTimer.cancel();
     _volumeOsdTimer?.cancel();
+    _permissionDeniedTimer?.cancel();
     _previewCaptureTimer?.cancel();
     _pairingTvRefreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -1204,6 +1211,100 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     );
   }
 
+  bool _isRecentGuestPointer() {
+    return DateTime.now().difference(_lastGuestPointerAt).inMilliseconds < 700;
+  }
+
+  void _triggerPermissionDenied(String reason) {
+    CastidoLogger.warn('PERMISSION DENIED: $reason');
+    if (!mounted) return;
+    setState(() => _permissionDeniedMsg = reason);
+    _permissionDeniedTimer?.cancel();
+    _permissionDeniedTimer = Timer(const Duration(milliseconds: 2400), () {
+      if (mounted) setState(() => _permissionDeniedMsg = null);
+    });
+  }
+
+  Future<bool> _handleGuestMouseInput(Map<String, dynamic> data) async {
+    final kind = (data['kind'] ?? '').toString().toLowerCase();
+    final winClass = await CastidoIsolationManager.classifyActiveX11Window();
+
+    if (winClass == 'blocked' || _showDebugConsole || _showGuestQrPopup || _showPairingQrPopup) {
+      if (kind == 'click') {
+        _triggerPermissionDenied('Protected Admin Window / Terminal / Console');
+      }
+      return false;
+    }
+
+    if (kind == 'move') {
+      final dx = ((data['dx'] as num?)?.round() ?? 0).clamp(-350, 350);
+      final dy = ((data['dy'] as num?)?.round() ?? 0).clamp(-350, 350);
+      await Process.run('xdotool', ['mousemove_relative', '--', '$dx', '$dy']);
+      return true;
+    } else if (kind == 'scroll') {
+      final btn = (data['dir'] ?? 'down').toString().toLowerCase() == 'up' ? '4' : '5';
+      await Process.run('xdotool', ['click', btn]);
+      return true;
+    } else if (kind == 'click') {
+      final btn = ((data['button'] as num?)?.toInt() ?? 1) == 3 ? 3 : 1;
+      final dbl = data['double'] == true;
+      if (winClass == 'castido') {
+        _lastGuestPointerAt = DateTime.now();
+        if (btn == 3) {
+          _triggerPermissionDenied('Desktop Context Menu Locked on Castido Shell');
+          return false;
+        }
+      }
+      await Process.run('xdotool', ['click', if (dbl) ...['--repeat', '2'], '$btn']);
+      return true;
+    }
+    return false;
+  }
+
+  Widget _buildPermissionDeniedOsd() {
+    return Positioned(
+      top: 32,
+      left: 0,
+      right: 0,
+      child: IgnorePointer(
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xF025070B),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.redAccent, width: 1.6),
+              boxShadow: [
+                BoxShadow(color: Colors.redAccent.withOpacity(0.35), blurRadius: 24),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.gpp_bad_rounded, color: Colors.redAccent, size: 24),
+                const SizedBox(width: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'PERMISSION DENIED!',
+                      style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 1.2),
+                    ),
+                    Text(
+                      _permissionDeniedMsg ?? 'Action blocked by Castido Isolation Guard',
+                      style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildVolumeOsd() {
     final double barFrac = (_volumeOsdPercent / 120.0).clamp(0.0, 1.0);
     return Positioned(
@@ -1508,7 +1609,27 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           cursor: hasAction ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: hasAction ? () => _handleOverlayAction(overlay) : null,
+            onTap: hasAction ? () {
+              final fromGuest = _isRecentGuestPointer();
+              final act = overlay['action']?.toString().toLowerCase() ?? '';
+              final cmdStr = (overlay['command'] ?? overlay['cmd'] ?? '').toString();
+              if (fromGuest) {
+                if (const {'debug', 'reload', 'reboot', 'power_off'}.contains(act) ||
+                    (cmdStr.isNotEmpty && !CastidoIsolationManager.isCommandAllowedForGuest(cmdStr))) {
+                  _triggerPermissionDenied('Restricted Admin Control in Guest Mode');
+                  return;
+                }
+                if (act == 'select' || act == 'enter' || act == 'launch') {
+                  if (_apps.isNotEmpty) _launchApp(_apps[_selectedIndex], asGuest: true);
+                  return;
+                }
+                if (act == 'launch_cmd' && cmdStr.isNotEmpty) {
+                  _safeRunShell(cmdStr, pauseMedia: true, asGuest: true);
+                  return;
+                }
+              }
+              _handleOverlayAction(overlay);
+            } : null,
             child: childWidget,
           ),
         ),
@@ -1735,8 +1856,9 @@ _requestOpenConsole(tab: 'guest');
                         opacity: opacity.clamp(0.0, 1.0),
                         child: GestureDetector(
                           onTap: () {
+                            final fromGuest = _isRecentGuestPointer();
                             if (isSelected) {
-                              _launchApp(_apps[index]);
+                              _launchApp(_apps[index], asGuest: fromGuest);
                             } else {
                               setState(() => _selectedIndex = index);
                             }
@@ -1803,6 +1925,7 @@ _requestOpenConsole(tab: 'guest');
               // Protected AS-INVENTIONS Vault HUD (Unified Rendered Pixel + WCAG Contrast)
               _buildProtectedLogoHud(size),
               if (_showVolumeOsd) _buildVolumeOsd(),
+              if (_permissionDeniedMsg != null) _buildPermissionDeniedOsd(),
               if (_showGuestQrPopup && !_showDebugConsole)
                 CastidoTvQrShowcase(
                   isPairing: false,
@@ -2285,6 +2408,11 @@ _requestOpenConsole(tab: 'guest');
             _logoTapCount = 1;
           }
           _lastLogoTap = now;
+          if (_isRecentGuestPointer()) {
+            _logoTapCount = 0;
+            _triggerPermissionDenied('Admin Console Locked for Guest Touchpad');
+            return;
+          }
           if (_logoTapCount >= 3) {
             _logoTapCount = 0;
             if (_showDebugConsole) {

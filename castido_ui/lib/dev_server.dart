@@ -25,6 +25,7 @@ class CastidoDevServer {
   final Future<void> Function(List<int> bytes) onUploadWallpaperBytes;
   final void Function(String? action, String? command) onAction;
   final Future<void> Function(CastidoThemeEntry entry) onActivateInstalledTheme;
+  final Future<bool> Function(Map<String, dynamic> payload) onGuestMouse;
 
   CastidoDevServer({
     this.port = 2026,
@@ -39,6 +40,7 @@ class CastidoDevServer {
     required this.onUploadWallpaperBytes,
     required this.onAction,
     required this.onActivateInstalledTheme,
+    required this.onGuestMouse,
   });
 
   Future<void> start() async {
@@ -182,6 +184,31 @@ class CastidoDevServer {
     setWallpaper: async (url) => {
       const r = await fetch('/api/guest/wallpaper', { method: 'POST', headers: hdrs(), body: JSON.stringify({ url: url }) });
       return r.json();
+    },
+    moveMouse: async (dx, dy) => {
+      const r = await fetch('/api/guest/mouse', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'move', dx: dx, dy: dy }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    click: async () => {
+      const r = await fetch('/api/guest/mouse', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'click', button: 1 }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    doubleClick: async () => {
+      const r = await fetch('/api/guest/mouse', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'click', button: 1, double: true }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    rightClick: async () => {
+      const r = await fetch('/api/guest/mouse', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'click', button: 3 }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
+    },
+    scroll: async (dir) => {
+      const r = await fetch('/api/guest/mouse', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'scroll', dir: dir }) });
+      if (r.status === 403) refreshStatus();
+      return r.json();
     }
   };
 
@@ -287,6 +314,7 @@ class CastidoDevServer {
               'allowVolume': cfg.allowVolume,
               'allowThemes': cfg.allowThemes,
               'allowWallpaper': cfg.allowWallpaper,
+              'allowTouchpad': cfg.allowTouchpad,
             },
             'themes': themes,
           }));
@@ -315,11 +343,29 @@ class CastidoDevServer {
             res.write(jsonEncode({'ok': false, 'error': 'Action not permitted for guests'}));
           }
         }
-      } else if (path == '/api/guest/mouse') {
-        res.statusCode = HttpStatus.forbidden;
+      } else if (req.method == 'POST' && path == '/api/guest/mouse') {
         res.headers.contentType = ContentType.json;
-        CastidoLogger.warn('Security: Guest attempted Mouse/Trackpad access (Blocked 403)');
-        res.write(jsonEncode({'ok': false, 'error': 'Mouse/Trackpad strictly locked to Paired Admin Companion'}));
+        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        if (!guestManager.isTokenValid(tok) || !guestManager.config.allowTouchpad) {
+          res.statusCode = HttpStatus.forbidden;
+          CastidoLogger.warn('Security: Guest Mouse/Touchpad disabled by Admin (403)');
+          res.write(jsonEncode({'ok': false, 'error': 'Virtual Touchpad disabled by Admin'}));
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          if (data is Map<String, dynamic>) {
+            final ok = await onGuestMouse(data);
+            if (ok) {
+              res.write(jsonEncode({'ok': true}));
+            } else {
+              res.statusCode = HttpStatus.forbidden;
+              res.write(jsonEncode({'ok': false, 'error': 'Permission Denied: Protected Admin/System Zone'}));
+            }
+          } else {
+            res.statusCode = HttpStatus.badRequest;
+            res.write(jsonEncode({'ok': false, 'error': 'Invalid payload'}));
+          }
+        }
       } else if (req.method == 'POST' && path == '/api/admin/input') {
         res.headers.contentType = ContentType.json;
         if (!_isAdminAuthorized(req)) {
@@ -344,7 +390,7 @@ class CastidoDevServer {
             res.write(jsonEncode({'ok': true}));
           } else if (kind == 'key') {
             final key = (data['key'] ?? '').toString().trim();
-            if (RegExp(r'^[a-zA-Z0-9_+\-]+$').hasMatch(key) && key.length <= 32) {
+            if (RegExp(r'^[a-zA-Z0-9_+-]+$').hasMatch(key) && key.length <= 32) {
               await Process.run('xdotool', ['key', '--clearmodifiers', key]);
               res.write(jsonEncode({'ok': true}));
             } else {
