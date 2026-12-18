@@ -12,6 +12,7 @@ import 'qr_showcase.dart';
 import 'guest_manager.dart';
 import 'profile_manager.dart';
 import 'apps_manager.dart';
+import 'kiosk_tools.dart';
 
 class CastidoDebugConsole extends StatefulWidget {
   final String serverIp;
@@ -35,6 +36,8 @@ class CastidoDebugConsole extends StatefulWidget {
   final bool themeAudioMuted;
   final bool themeVideoPaused;
   final double bootSoundVolume;
+  final bool kioskAdShield;
+  final bool kioskShortsAutoScroll;
   final List<Map<String, dynamic>> themeSettingsSchema;
   final Map<String, dynamic> userPrefs;
   final VoidCallback onClose;
@@ -57,6 +60,8 @@ class CastidoDebugConsole extends StatefulWidget {
   final VoidCallback onAppsChanged;
   final ValueChanged<double> onBootSoundVolumeChanged;
   final VoidCallback onTestBootSound;
+  final ValueChanged<bool> onToggleKioskAdShield;
+  final ValueChanged<bool> onToggleKioskShortsAutoScroll;
 
   const CastidoDebugConsole({
     super.key,
@@ -81,6 +86,8 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.themeAudioMuted,
     required this.themeVideoPaused,
     required this.bootSoundVolume,
+    required this.kioskAdShield,
+    required this.kioskShortsAutoScroll,
     required this.themeSettingsSchema,
     required this.userPrefs,
     required this.onClose,
@@ -103,6 +110,8 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.onAppsChanged,
     required this.onBootSoundVolumeChanged,
     required this.onTestBootSound,
+    required this.onToggleKioskAdShield,
+    required this.onToggleKioskShortsAutoScroll,
   });
 
   @override
@@ -123,12 +132,18 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   bool _installing = false;
   bool _showStoreSubTab = false;
   late double _bootVol;
+  late bool _adShield;
+  late bool _shortsAuto;
+  late CastidoKioskBrowserInfo _kioskBrowser;
 
   @override
   void initState() {
     super.initState();
     _activeTab = widget.initialTab;
     _bootVol = widget.bootSoundVolume.clamp(0.0, 1.0);
+    _adShield = widget.kioskAdShield;
+    _shortsAuto = widget.kioskShortsAutoScroll;
+    _kioskBrowser = CastidoKioskTools.detectBrowser();
     _wallpaperCtrl.text = widget.activeWallpaperPath;
     _wifiSsidCtrl.text = widget.guestManager.config.wifiSsid;
     _wifiPassCtrl.text = widget.guestManager.config.wifiPassword;
@@ -1579,6 +1594,79 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   size: 20,
                   color: _bootVol <= 0.005 ? Colors.white24 : widget.accentColor,
                 ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // Smart TV Kiosk Tools Card
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text('SMART TV KIOSK TOOLS', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2)),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: (_kioskBrowser.isChromiumFamily
+                        ? const Color(0xFF38EF7D)
+                        : (_kioskBrowser.executable != null ? Colors.amber : Colors.redAccent))
+                    .withOpacity(0.15),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: (_kioskBrowser.isChromiumFamily
+                          ? const Color(0xFF38EF7D)
+                          : (_kioskBrowser.executable != null ? Colors.amber : Colors.redAccent))
+                      .withOpacity(0.6),
+                ),
+              ),
+              child: Text(
+                _kioskBrowser.displayName,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.bold,
+                  color: _kioskBrowser.isChromiumFamily
+                      ? const Color(0xFF38EF7D)
+                      : (_kioskBrowser.executable != null ? Colors.amber : Colors.redAccent),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Column(
+            children: [
+              SwitchListTile(
+                dense: true,
+                activeColor: widget.accentColor,
+                secondary: Icon(Icons.shield_rounded, color: _adShield ? const Color(0xFF38EF7D) : Colors.white38, size: 20),
+                title: const Text('Kiosk Ad-Shield (Block & Auto-Skip Ads)', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                subtitle: const Text('Blocks ad trackers & auto-skips YouTube video/overlay ads in Chromium Kiosk', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                value: _adShield,
+                onChanged: (v) {
+                  setState(() => _adShield = v);
+                  widget.onToggleKioskAdShield(v);
+                },
+              ),
+              const Divider(color: Colors.white10, height: 1),
+              SwitchListTile(
+                dense: true,
+                activeColor: widget.accentColor,
+                secondary: Icon(Icons.swipe_up_rounded, color: _shortsAuto ? widget.accentColor : Colors.white38, size: 20),
+                title: const Text('Shorts & Reels Auto-Scroll', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                subtitle: const Text('Automatically advances to the next Short / Reel when playback finishes', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                value: _shortsAuto,
+                onChanged: (v) {
+                  setState(() => _shortsAuto = v);
+                  widget.onToggleKioskShortsAutoScroll(v);
+                },
               ),
             ],
           ),

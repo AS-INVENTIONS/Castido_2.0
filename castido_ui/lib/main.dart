@@ -22,6 +22,7 @@ import 'guest_manager.dart';
 import 'qr_showcase.dart';
 import 'apps_manager.dart';
 import 'profile_manager.dart';
+import 'kiosk_tools.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 void main() {
@@ -106,6 +107,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   String _startupSoundUrl = "";
   String _bgAudioUrl = "";
   double _bootSoundVolume = 0.50;
+  bool _kioskAdShield = true;
+  bool _kioskShortsAutoScroll = false;
   bool _isInitialBoot = true;
   bool _showBootSplash = true;
   late final AnimationController _bootSplashCtrl;
@@ -165,7 +168,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _audioEngine = CastidoAudioEngine();
     _bootSplashCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2200),
+      duration: const Duration(milliseconds: 2750),
     );
     _bootSplashCtrl.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted) {
@@ -558,10 +561,15 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       _notify("Blocked Unsafe Shell Command!");
       return;
     }
+    final prepared = CastidoKioskTools.prepareCommand(
+      cmd,
+      adShield: _kioskAdShield,
+      shortsAutoScroll: _kioskShortsAutoScroll,
+    );
     if (pauseMedia) {
       _audioEngine.pauseForAppLaunch();
     }
-    Process.start('bash', ['-c', cmd], mode: ProcessStartMode.detached);
+    Process.start('bash', ['-c', prepared], mode: ProcessStartMode.detached);
   }
 
   void _handleOverlayAction(Map<String, dynamic> overlay) {
@@ -752,10 +760,24 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       final f = File(resolveCastidoPath('os_config.json'));
       if (f.existsSync()) {
         final d = jsonDecode(f.readAsStringSync());
-        if (d is Map && d['bootSoundVolume'] is num) {
-          _bootSoundVolume = (d['bootSoundVolume'] as num).toDouble().clamp(0.0, 1.0);
+        if (d is Map) {
+          if (d['bootSoundVolume'] is num) {
+            _bootSoundVolume = (d['bootSoundVolume'] as num).toDouble().clamp(0.0, 1.0);
+          }
+          if (d['kioskAdShield'] is bool) {
+            _kioskAdShield = d['kioskAdShield'] as bool;
+          }
+          if (d['kioskShortsAutoScroll'] is bool) {
+            _kioskShortsAutoScroll = d['kioskShortsAutoScroll'] as bool;
+          }
         }
       }
+    } catch (_) {}
+    try {
+      CastidoKioskTools.syncExtensionFiles(
+        adShield: _kioskAdShield,
+        shortsAutoScroll: _kioskShortsAutoScroll,
+      );
     } catch (_) {}
   }
 
@@ -763,6 +785,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     try {
       await File(resolveCastidoPath('os_config.json')).writeAsString(jsonEncode({
         'bootSoundVolume': _bootSoundVolume,
+        'kioskAdShield': _kioskAdShield,
+        'kioskShortsAutoScroll': _kioskShortsAutoScroll,
       }));
     } catch (_) {}
   }
@@ -1820,6 +1844,8 @@ _requestOpenConsole(tab: 'guest');
                   themeAudioMuted: _themeAudioMuted,
                   themeVideoPaused: _themeVideoPaused,
                   bootSoundVolume: _bootSoundVolume,
+                  kioskAdShield: _kioskAdShield,
+                  kioskShortsAutoScroll: _kioskShortsAutoScroll,
                   themeSettingsSchema: _themeSettingsSchema,
                   userPrefs: _userPrefs,
                   onClose: () {
@@ -1937,6 +1963,24 @@ _requestOpenConsole(tab: 'guest');
                       _audioEngine.playStartupSound(chime, volume: _bootSoundVolume);
                     }
                   },
+                  onToggleKioskAdShield: (v) async {
+                    setState(() => _kioskAdShield = v);
+                    await _saveOsConfig();
+                    CastidoKioskTools.syncExtensionFiles(
+                      adShield: _kioskAdShield,
+                      shortsAutoScroll: _kioskShortsAutoScroll,
+                    );
+                    _notify(v ? "Kiosk Ad-Shield Enabled!" : "Kiosk Ad-Shield Disabled");
+                  },
+                  onToggleKioskShortsAutoScroll: (v) async {
+                    setState(() => _kioskShortsAutoScroll = v);
+                    await _saveOsConfig();
+                    CastidoKioskTools.syncExtensionFiles(
+                      adShield: _kioskAdShield,
+                      shortsAutoScroll: _kioskShortsAutoScroll,
+                    );
+                    _notify(v ? "Shorts Auto-Scroll Enabled!" : "Shorts Auto-Scroll Disabled");
+                  },
                 ),
               if (_showBootSplash) _buildBootSplashOverlay(size),
             ],
@@ -1966,9 +2010,9 @@ _requestOpenConsole(tab: 'guest');
         final double textReveal = ((t - 0.20) / 0.24).clamp(0.0, 1.0);
         final double textEase = Curves.easeOutCubic.transform(textReveal);
 
-        final double fadeOutRaw = ((t - 0.72) / 0.28).clamp(0.0, 1.0);
-        final double overlayOpacity = 1.0 - Curves.easeInOutCubic.transform(fadeOutRaw);
-        final double exitScale = 1.0 + (0.035 * Curves.easeInCubic.transform(fadeOutRaw));
+        final double fadeOutRaw = ((t - 0.65) / 0.35).clamp(0.0, 1.0);
+        final double overlayOpacity = 1.0 - Curves.easeOutQuart.transform(fadeOutRaw);
+        final double exitScale = 1.0 + (0.025 * Curves.easeOutCubic.transform(fadeOutRaw));
 
         final double logoScale = (0.88 + 0.12 * logoEase) * (1.0 + 0.022 * glowPulse);
         final double ringProgress = ((t - 0.04) / 0.46).clamp(0.0, 1.0);
@@ -2011,7 +2055,7 @@ _requestOpenConsole(tab: 'guest');
         }
 
         return IgnorePointer(
-          ignoring: t > 0.72,
+          ignoring: t > 0.65,
           child: Opacity(
             opacity: overlayOpacity.clamp(0.0, 1.0),
             child: Container(
@@ -2124,7 +2168,7 @@ _requestOpenConsole(tab: 'guest');
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(2),
                                     child: LinearProgressIndicator(
-                                      value: (t / 0.72).clamp(0.0, 1.0),
+                                      value: (t / 0.65).clamp(0.0, 1.0),
                                       backgroundColor: Colors.white10,
                                       valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF00E5FF)),
                                     ),
