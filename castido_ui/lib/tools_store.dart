@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:archive/archive_io.dart';
+import 'package:archive/archive_io.dart' hide Sha256;
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
 

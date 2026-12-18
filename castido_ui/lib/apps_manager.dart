@@ -507,9 +507,7 @@ Categories=Utility;
         ),
         if (_activeSubTab == 'store') _buildToolsStoreView(),
         if (_activeSubTab == 'installed') ...[
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
+          const Text(
           'OS UTILITIES & PACKAGE INSTALLER',
           style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
         ),
