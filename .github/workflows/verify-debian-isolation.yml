@@ -68,8 +68,8 @@ jobs:
 
           echo "=== Test 5: castido_admin can run whitelisted command as castido_guest UID ==="
           ln -sf /usr/bin/id /usr/local/bin/mpv
-          OUT=$(su -s /bin/bash castido_admin -c "/usr/local/bin/castido-guest-exec 'mpv -un'")
+          OUT=$(su -s /bin/bash castido_admin -c "/usr/local/bin/castido-guest-exec 'mpv'")
           rm -f /usr/local/bin/mpv
           echo "Guest execution output: $OUT"
-          echo "$OUT" | grep -q "uid=$(id -u castido_guest)"
+          echo "$OUT" | grep -q "uid=$(id -u castido_guest)(castido_guest)"
           echo "PASS: Isolated process ran strictly as castido_guest UID!"
