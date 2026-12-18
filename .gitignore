@@ -4,3 +4,6 @@ castido_app/
 *.zip
 
 !store/bundles/*.zip
+
+as_inventions_tool_signer.key
+!store/tools_bundles/*.zip

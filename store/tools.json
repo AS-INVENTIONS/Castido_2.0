@@ -1,0 +1,82 @@
+{
+  "storeName": "Castido 2.0 Official Tools Store",
+  "rootPublicKey": "PJCj8HLI05wDdLVST2aizQVczVAYRfH94RGih+K7TY0=",
+  "tools": [
+    {
+      "id": "kiosk_smart_ad_skipper",
+      "name": "Smart Ad-Skipper & Mute Assist",
+      "author": "AS-INVENTIONS",
+      "version": "1.0",
+      "category": "Browser Kiosk",
+      "type": "kiosk_extension",
+      "description": "ToS-Safe: auto-clicks Skip Ad and silences audio during video ads in Chromium Kiosk.",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/store/tools_bundles/kiosk_smart_ad_skipper.zip",
+      "sha256": "0b1a520a14c45c84b9283ebb551e78ffc74bfa0e6c52ac53b1c43cf26f90fa3c",
+      "signatureBase64": "HPjF1G6CcoXGxAfFwk8GrVrqu62nchHOMXoO6LQyG36TalP3VrcTHAsHCjCBZYC4+/a9B3H5slvCVY/U2a5JBw==",
+      "icon": "shield",
+      "accentColor": "#38EF7D"
+    },
+    {
+      "id": "kiosk_shorts_auto_scroll",
+      "name": "Shorts & Reels Auto-Scroll",
+      "author": "AS-INVENTIONS",
+      "version": "1.0",
+      "category": "Browser Kiosk",
+      "type": "kiosk_extension",
+      "description": "Automatically scrolls to next video when current YouTube Short or Reel finishes.",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/store/tools_bundles/kiosk_shorts_auto_scroll.zip",
+      "sha256": "44f7621de19ee9eac272aaa73a3c6207425915c1b9e9bd5274f0dedd50eb0e3b",
+      "signatureBase64": "xFqnurpJDx3+jBkF1Bt4UkeYzIZqq7v5i2jCHKa2Mwm/YUwLbYZDiAjmPj1xR5q4TdpxB039a9q8bPMuQWvODQ==",
+      "icon": "swipe_up",
+      "accentColor": "#00F5D4"
+    },
+    {
+      "id": "waydroid_android_bridge",
+      "name": "Waydroid Android Container Bridge",
+      "author": "AS-INVENTIONS",
+      "version": "1.0",
+      "category": "Android Apps",
+      "type": "apt",
+      "package": "weston waydroid",
+      "description": "On-Demand Android APK subsystem running inside nested Weston Wayland over X11.",
+      "icon": "android",
+      "accentColor": "#3DDC84"
+    },
+    {
+      "id": "chromium_kiosk_browser",
+      "name": "Chromium Kiosk Web Browser",
+      "author": "Debian Linux",
+      "version": "Latest",
+      "category": "Web Browser",
+      "type": "apt",
+      "package": "chromium",
+      "description": "Full-featured web browser with GPU video acceleration & extension support.",
+      "icon": "web",
+      "accentColor": "#4285F4"
+    },
+    {
+      "id": "vlc_media_player",
+      "name": "VLC Media Player",
+      "author": "VideoLAN",
+      "version": "Latest",
+      "category": "Media Player",
+      "type": "apt",
+      "package": "vlc",
+      "description": "Universal open-source media player supporting all modern audio/video codecs.",
+      "icon": "movie",
+      "accentColor": "#FF8800"
+    },
+    {
+      "id": "kodi_media_center",
+      "name": "Kodi Entertainment Center",
+      "author": "Kodi Foundation",
+      "version": "Latest",
+      "category": "TV Center",
+      "type": "apt",
+      "package": "kodi",
+      "description": "Award-winning 10-foot UI media hub for movies, TV shows, and music.",
+      "icon": "tv",
+      "accentColor": "#17B2E7"
+    }
+  ]
+}

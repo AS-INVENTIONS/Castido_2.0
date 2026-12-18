@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'app_paths.dart';
 import 'castido_logger.dart';
+import 'tools_store.dart';
 
 class CastidoKioskBrowserInfo {
   final String? executable;
@@ -283,12 +284,18 @@ class CastidoKioskTools {
         args.add('--user-agent="$_smartTvUserAgent"');
       }
 
+      final List<String> extPaths = [];
       if (adShield || shortsAutoScroll) {
-        final extPath = syncExtensionFiles(
+        extPaths.add(syncExtensionFiles(
           adShield: adShield,
           shortsAutoScroll: shortsAutoScroll,
-        );
-        args.add('--load-extension="$extPath"');
+        ));
+      }
+      // Inject all enabled Official Tools Store extensions
+      extPaths.addAll(CastidoToolsManager.getEnabledKioskExtensionPaths());
+
+      if (extPaths.isNotEmpty) {
+        args.add('--load-extension="${extPaths.join(",")}"');
       }
 
       args.add('"$url"');

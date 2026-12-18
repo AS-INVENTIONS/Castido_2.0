@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'app_paths.dart';
 import 'castido_logger.dart';
+import 'tools_store.dart';
 
 class CastidoInstalledApp {
   final String name;
@@ -219,6 +220,10 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
   late CastidoAppsConfig _cfg;
   String _query = '';
   bool _busy = false;
+  String _activeSubTab = 'installed'; // 'installed' or 'store'
+  List<CastidoToolItem> _storeTools = [];
+  late CastidoToolsConfig _toolsCfg;
+  String? _busyToolId;
 
   @override
   void initState() {
@@ -237,6 +242,10 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
     setState(() {
       _cfg = CastidoAppsManager.loadConfigSync();
       _allApps = CastidoAppsManager.scanDesktopApps();
+      _toolsCfg = CastidoToolsManager.loadConfigSync();
+    });
+    CastidoToolsManager.fetchCatalog().then((items) {
+      if (mounted) setState(() => _storeTools = items);
     });
   }
 
@@ -267,6 +276,64 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
     await CastidoAppsManager.saveConfig(_cfg);
     setState(() {});
     widget.onAppsChanged();
+  }
+
+  Future<void> _installAppImage() async {
+    try {
+      final result = await Process.run('zenity', [
+        '--file-selection',
+        '--title=Select Linux AppImage (*.AppImage)',
+        '--file-filter=AppImage (*.AppImage *.appimage) | *.AppImage *.appimage',
+      ]);
+      if (result.exitCode != 0) return;
+      final srcPath = result.stdout.toString().trim();
+      if (srcPath.isEmpty || !File(srcPath).existsSync()) return;
+
+      setState(() => _busy = true);
+      final fileName = srcPath.split(Platform.pathSeparator).last;
+      final appName = fileName.replaceAll(RegExp(r'\.appimage$', caseSensitive: false), '').replaceAll(RegExp(r'[-_]'), ' ');
+
+      final home = Platform.environment['HOME'] ?? '/home/castido';
+      final appDir = Directory('$home/Applications');
+      if (!await appDir.exists()) await appDir.create(recursive: true);
+
+      final destPath = '${appDir.path}${Platform.pathSeparator}$fileName';
+      if (srcPath != destPath) {
+        await File(srcPath).copy(destPath);
+      }
+      await Process.run('chmod', ['+x', destPath]);
+
+      final desktopDir = Directory('$home/.local/share/applications');
+      if (!await desktopDir.exists()) await desktopDir.create(recursive: true);
+
+      final desktopContent = '''[Desktop Entry]
+Type=Application
+Name=$appName
+Exec="$destPath"
+Icon=application-x-executable
+Terminal=false
+Categories=Utility;
+''';
+      final desktopFile = File('${desktopDir.path}${Platform.pathSeparator}appimage_${DateTime.now().millisecondsSinceEpoch}.desktop');
+      await desktopFile.writeAsString(desktopContent);
+
+      _cfg.pinnedApps.add({
+        'name': appName,
+        'icon': 'apps',
+        'command': '"$destPath"',
+      });
+      await CastidoAppsManager.saveConfig(_cfg);
+
+      if (mounted) {
+        setState(() => _busy = false);
+        _reload();
+        widget.onAppsChanged();
+        _toast('Installed & Pinned $appName (.AppImage)!');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _busy = false);
+      _toast('AppImage error: $e');
+    }
   }
 
   Future<void> _installDeb() async {
@@ -376,6 +443,72 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: const Color(0xFF090F1D),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => setState(() => _activeSubTab = 'installed'),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: _activeSubTab == 'installed' ? widget.accentColor : Colors.transparent,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      '📦 Installed Desktop Apps (${_allApps.length})',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: _activeSubTab == 'installed' ? Colors.black : Colors.white70,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => setState(() => _activeSubTab = 'store'),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: _activeSubTab == 'store' ? widget.accentColor : Colors.transparent,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    alignment: Alignment.center,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.verified_rounded, size: 14, color: _activeSubTab == 'store' ? Colors.black : widget.accentColor),
+                        const SizedBox(width: 6),
+                        Text(
+                          '🛡 Official Tools Store',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: _activeSubTab == 'store' ? Colors.black : Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_activeSubTab == 'store') _buildToolsStoreView(),
+        if (_activeSubTab == 'installed') ...[
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
         const Text(
           'OS UTILITIES & PACKAGE INSTALLER',
           style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
@@ -394,6 +527,12 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
               onPressed: _busy ? null : _installDeb,
               icon: const Icon(Icons.install_desktop_rounded, size: 16),
               label: const Text('+ Install .deb', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E293B), foregroundColor: widget.accentColor, side: BorderSide(color: widget.accentColor.withOpacity(0.6)), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+              onPressed: _busy ? null : _installAppImage,
+              icon: const Icon(Icons.terminal_rounded, size: 16),
+              label: const Text('+ Install .AppImage', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
@@ -544,7 +683,180 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
             );
           },
         ),
+        ],
       ],
     );
+  }
+
+  Widget _buildToolsStoreView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: widget.accentColor.withOpacity(0.35)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.security_rounded, color: widget.accentColor, size: 24),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'AS-INVENTIONS Verified Tools Catalog • Ed25519 Cryptographic Signature & SHA-256 Integrity Enforced',
+                  style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_storeTools.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 10,
+              childAspectRatio: 2.2,
+            ),
+            itemCount: _storeTools.length,
+            itemBuilder: (context, idx) {
+              final tool = _storeTools[idx];
+              final isInstalled = CastidoToolsManager.isToolInstalled(tool);
+              final isEnabled = _toolsCfg.enabledToolIds.contains(tool.id);
+              final isWorking = _busyToolId == tool.id;
+
+              return Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF131D33),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: isInstalled ? tool.accentColor.withOpacity(0.6) : Colors.white10),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: tool.accentColor.withOpacity(0.18),
+                      child: Icon(_getToolIcon(tool.icon), color: tool.accentColor, size: 22),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(tool.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5)),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(4)),
+                                child: Text(tool.category, style: TextStyle(color: tool.accentColor, fontSize: 9, fontWeight: FontWeight.bold)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(tool.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white38, fontSize: 10.5)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (isWorking)
+                      const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                    else if (tool.type == 'kiosk_extension') ...[
+                      if (!isInstalled)
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                          onPressed: () async {
+                            setState(() => _busyToolId = tool.id);
+                            final err = await CastidoToolsManager.installCustomToolBundle(tool);
+                            if (mounted) {
+                              setState(() => _busyToolId = null);
+                              _reload();
+                              _toast(err == null ? 'Installed ${{tool.name}}!' : err);
+                            }
+                          },
+                          child: const Text('Install', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        )
+                      else ...[
+                        IconButton(
+                          tooltip: isEnabled ? 'Disable' : 'Enable',
+                          icon: Icon(isEnabled ? Icons.check_circle_rounded : Icons.pause_circle_outline_rounded, color: isEnabled ? const Color(0xFF38EF7D) : Colors.white38),
+                          onPressed: () async {
+                            if (isEnabled) {
+                              _toolsCfg.enabledToolIds.remove(tool.id);
+                            } else {
+                              _toolsCfg.enabledToolIds.add(tool.id);
+                            }
+                            await CastidoToolsManager.saveConfig(_toolsCfg);
+                            setState(() {});
+                            _toast(isEnabled ? 'Disabled ${{tool.name}}' : 'Enabled ${{tool.name}}');
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'Uninstall',
+                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                          onPressed: () async {
+                            await CastidoToolsManager.uninstallTool(tool);
+                            _reload();
+                            _toast('Uninstalled ${{tool.name}}');
+                          },
+                        ),
+                      ],
+                    ] else if (tool.type == 'apt') ...[
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isInstalled ? const Color(0xFF1E293B) : widget.accentColor,
+                          foregroundColor: isInstalled ? widget.accentColor : Colors.black,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        ),
+                        onPressed: () async {
+                          if (isInstalled) {
+                            widget.onRunSystemTool(tool.package.split(' ').first);
+                            _toast('Launching ${{tool.name}}...');
+                          } else {
+                            setState(() => _busyToolId = tool.id);
+                            final res = await Process.run('pkexec', ['apt-get', 'install', '-y', ...tool.package.split(' ')]);
+                            if (mounted) {
+                              setState(() => _busyToolId = null);
+                              _reload();
+                              _toast(res.exitCode == 0 ? 'Installed ${{tool.name}}!' : 'Install failed/cancelled');
+                            }
+                          }
+                        },
+                        child: Text(isInstalled ? 'Launch' : 'Install', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  IconData _getToolIcon(String ic) {
+    switch (ic) {
+      case 'shield': return Icons.shield_rounded;
+      case 'swipe_up': return Icons.swipe_up_rounded;
+      case 'android': return Icons.android_rounded;
+      case 'web': return Icons.language_rounded;
+      case 'movie': return Icons.movie_filter_rounded;
+      case 'tv': return Icons.tv_rounded;
+      default: return Icons.extension_rounded;
+    }
   }
 }
