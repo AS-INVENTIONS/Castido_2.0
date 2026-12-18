@@ -1,0 +1,75 @@
+name: Verify Debian Kernel Isolation
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'scripts/setup_castido_isolation.sh'
+      - '.github/workflows/verify-debian-isolation.yml'
+  workflow_dispatch:
+
+jobs:
+  debian-kernel-pentest:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie-slim
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Core Debian Auth Tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo passwd procps
+
+      - name: Provision Castido Isolation Script
+        run: |
+          chmod +x scripts/setup_castido_isolation.sh
+          ./scripts/setup_castido_isolation.sh
+          echo "SUPER_SECRET_ADMIN_TOKEN_12345" > /home/castido_admin/castido/admin_token.txt
+          echo '{"ed25519":"secret"}' > /home/castido_admin/castido/profile_config.json
+          chown castido_admin:castido_admin /home/castido_admin/castido/admin_token.txt /home/castido_admin/castido/profile_config.json
+          chmod 600 /home/castido_admin/castido/admin_token.txt /home/castido_admin/castido/profile_config.json
+
+      - name: Penetration Test — Kernel Must Block castido_guest
+        run: |
+          echo "=== Test 1: castido_guest cannot read admin_token.txt ==="
+          if su -s /bin/sh castido_guest -c "cat /home/castido_admin/castido/admin_token.txt" 2>/dev/null; then
+            echo "FAIL: Guest read admin_token.txt!"
+            exit 1
+          else
+            echo "PASS: Kernel blocked cat admin_token.txt (Permission denied)"
+          fi
+
+          echo "=== Test 2: castido_guest cannot list /home/castido_admin ==="
+          if su -s /bin/sh castido_guest -c "ls -la /home/castido_admin" 2>/dev/null; then
+            echo "FAIL: Guest listed admin home!"
+            exit 1
+          else
+            echo "PASS: Kernel blocked ls /home/castido_admin"
+          fi
+
+          echo "=== Test 3: castido_guest cannot escalate via sudo ==="
+          if su -s /bin/sh castido_guest -c "sudo -n id" 2>/dev/null; then
+            echo "FAIL: Guest has sudo!"
+            exit 1
+          else
+            echo "PASS: Guest has zero sudo privileges"
+          fi
+
+          echo "=== Test 4: castido-guest-exec blocks non-whitelisted binary (xterm/bash) ==="
+          if su -s /bin/bash castido_admin -c "/usr/local/bin/castido-guest-exec 'xterm -e id'" 2>/dev/null; then
+            echo "FAIL: Wrapper allowed xterm!"
+            exit 1
+          else
+            echo "PASS: Wrapper blocked xterm"
+          fi
+
+          echo "=== Test 5: castido_admin can run whitelisted command as castido_guest UID ==="
+          ln -sf /usr/bin/id /usr/local/bin/mpv
+          OUT=$(su -s /bin/bash castido_admin -c "/usr/local/bin/castido-guest-exec 'mpv -un'")
+          rm -f /usr/local/bin/mpv
+          echo "Guest execution output: $OUT"
+          echo "$OUT" | grep -q "uid=$(id -u castido_guest)"
+          echo "PASS: Isolated process ran strictly as castido_guest UID!"

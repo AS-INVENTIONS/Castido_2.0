@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ADMIN_USER="${CASTIDO_ADMIN_USER:-castido_admin}"
+GUEST_USER="${CASTIDO_GUEST_USER:-castido_guest}"
+CASTIDO_HOME="${CASTIDO_HOME:-/home/${ADMIN_USER}/castido}"
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "[ERR] Must run as root." >&2
+  exit 1
+fi
+
+echo "[1/5] Ensuring Admin ($ADMIN_USER) and unprivileged Guest ($GUEST_USER) users..."
+if ! id -u "$ADMIN_USER" >/dev/null 2>&1; then
+  useradd -m -s /bin/bash "$ADMIN_USER"
+fi
+
+if ! id -u "$GUEST_USER" >/dev/null 2>&1; then
+  useradd -m -s /usr/sbin/nologin "$GUEST_USER"
+fi
+
+for grp in sudo adm wheel disk shadow staff plugdev netdev; do
+  if getent group "$grp" >/dev/null 2>&1 && id -nG "$GUEST_USER" | tr ' ' '\n' | grep -qx "$grp"; then
+    gpasswd -d "$GUEST_USER" "$grp" || true
+  fi
+done
+
+echo "[2/5] Enforcing Kernel POSIX DAC chmod 700 on Admin & Guest homes..."
+mkdir -p "$CASTIDO_HOME"
+mkdir -p "/home/${GUEST_USER}/.castido_kiosk_profile" "/home/${GUEST_USER}/.castido_firefox_profile"
+chown -R "${ADMIN_USER}:${ADMIN_USER}" "/home/${ADMIN_USER}"
+chown -R "${GUEST_USER}:${GUEST_USER}" "/home/${GUEST_USER}"
+chmod 700 "/home/${ADMIN_USER}"
+chmod 700 "$CASTIDO_HOME"
+chmod 700 "/home/${GUEST_USER}"
+
+for sec in admin_token.txt profile_config.json guest_config.json os_config.json; do
+  if [ -f "${CASTIDO_HOME}/${sec}" ]; then
+    chown "${ADMIN_USER}:${ADMIN_USER}" "${CASTIDO_HOME}/${sec}"
+    chmod 600 "${CASTIDO_HOME}/${sec}"
+  fi
+done
+
+echo "[3/5] Installing whitelisted /usr/local/bin/castido-guest-run & wrapper..."
+cat > /usr/local/bin/castido-guest-run << 'INNER_GUEST_RUN'
+#!/usr/bin/env bash
+set -euo pipefail
+
+RAW_CMD="${1:-}"
+if [ -z "$RAW_CMD" ]; then
+  echo "[ERR] Empty guest command" >&2
+  exit 2
+fi
+
+read -r BIN _ <<< "$RAW_CMD"
+BIN_BASE="$(basename "$BIN")"
+
+case "$BIN_BASE" in
+  chromium|chromium-browser|google-chrome|brave-browser|firefox|mpv|vlc)
+    ;;
+  *)
+    echo "[KERNEL-GATE] Blocked non-whitelisted guest binary: $BIN_BASE" >&2
+    exit 126
+    ;;
+esac
+
+export HOME="/home/castido_guest"
+export XDG_CONFIG_HOME="/home/castido_guest/.config"
+export XDG_CACHE_HOME="/home/castido_guest/.cache"
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+
+exec bash -c "exec $RAW_CMD"
+INNER_GUEST_RUN
+chmod 755 /usr/local/bin/castido-guest-run
+chown root:root /usr/local/bin/castido-guest-run
+
+cat > /usr/local/bin/castido-guest-exec << WRAPPER_END
+#!/usr/bin/env bash
+set -euo pipefail
+CMD="\${1:-}"
+if [ -z "\$CMD" ]; then
+  exit 2
+fi
+exec sudo -n -u "${GUEST_USER}" --preserve-env=DISPLAY,XAUTHORITY,PULSE_SERVER,DBUS_SESSION_BUS_ADDRESS /usr/local/bin/castido-guest-run "\$CMD"
+WRAPPER_END
+chmod 755 /usr/local/bin/castido-guest-exec
+chown root:root /usr/local/bin/castido-guest-exec
+
+echo "[4/5] Configuring minimal /etc/sudoers.d/castido-isolation..."
+mkdir -p /etc/sudoers.d
+cat > /etc/sudoers.d/castido-isolation << SUDOERS_END
+Defaults:${ADMIN_USER} env_keep += "DISPLAY XAUTHORITY PULSE_SERVER DBUS_SESSION_BUS_ADDRESS"
+${ADMIN_USER} ALL=(${GUEST_USER}) NOPASSWD: /usr/local/bin/castido-guest-run
+SUDOERS_END
+chmod 440 /etc/sudoers.d/castido-isolation
+visudo -cf /etc/sudoers.d/castido-isolation
+
+echo "[5/5] Castido Kernel Isolation Setup Complete!"
+id "$ADMIN_USER"
+id "$GUEST_USER"

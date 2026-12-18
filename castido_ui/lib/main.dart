@@ -1227,21 +1227,31 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
   Future<bool> _handleGuestMouseInput(Map<String, dynamic> data) async {
     final kind = (data['kind'] ?? '').toString().toLowerCase();
-    final winClass = await CastidoIsolationManager.classifyActiveX11Window();
+    if (_showDebugConsole || _showGuestQrPopup || _showPairingQrPopup) {
+      if (kind == 'click') {
+        _triggerPermissionDenied('Protected Admin Console / QR Overlay');
+      }
+      return false;
+    }
 
-    if (winClass == 'blocked' || _showDebugConsole || _showGuestQrPopup || _showPairingQrPopup) {
+    if (kind == 'move') {
+      final dx = ((data['dx'] as num?)?.round() ?? 0).clamp(-600, 600);
+      final dy = ((data['dy'] as num?)?.round() ?? 0).clamp(-600, 600);
+      if (dx != 0 || dy != 0) {
+        await Process.run('xdotool', ['mousemove_relative', '--', '$dx', '$dy']);
+      }
+      return true;
+    }
+
+    final winClass = await CastidoIsolationManager.classifyActiveX11Window();
+    if (winClass == 'blocked') {
       if (kind == 'click') {
         _triggerPermissionDenied('Protected Admin Window / Terminal / Console');
       }
       return false;
     }
 
-    if (kind == 'move') {
-      final dx = ((data['dx'] as num?)?.round() ?? 0).clamp(-350, 350);
-      final dy = ((data['dy'] as num?)?.round() ?? 0).clamp(-350, 350);
-      await Process.run('xdotool', ['mousemove_relative', '--', '$dx', '$dy']);
-      return true;
-    } else if (kind == 'scroll') {
+    if (kind == 'scroll') {
       final btn = (data['dir'] ?? 'down').toString().toLowerCase() == 'up' ? '4' : '5';
       await Process.run('xdotool', ['click', btn]);
       return true;

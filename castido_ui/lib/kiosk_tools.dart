@@ -63,7 +63,8 @@ class CastidoKioskTools {
     required bool adShield,
     required bool shortsAutoScroll,
   }) {
-    final extDir = Directory(resolveCastidoPath('kiosk_ext'));
+    final bool kernelEnforced = File('/usr/local/bin/castido-guest-exec').existsSync();
+    final extDir = Directory(kernelEnforced ? '/tmp/castido_kiosk_ext' : resolveCastidoPath('kiosk_ext'));
     if (!extDir.existsSync()) {
       extDir.createSync(recursive: true);
     }
@@ -261,7 +262,11 @@ class CastidoKioskTools {
     }
 
     if (browser.isChromiumFamily) {
-      final profileDir = resolveCastidoPath('kiosk_profile');
+      final bool kernelEnforced = File('/usr/local/bin/castido-guest-exec').existsSync();
+      final profileDir = kernelEnforced ? '/home/castido_guest/.castido_kiosk_profile' : resolveCastidoPath('kiosk_profile');
+      if (!kernelEnforced) {
+        Directory(profileDir).createSync(recursive: true);
+      }
       Directory(profileDir).createSync(recursive: true);
 
       final List<String> args = [
@@ -292,8 +297,11 @@ class CastidoKioskTools {
       return cmdOut;
     } else {
       // Isolated Firefox Kiosk profile (won't hijack personal desktop Firefox window)
-      final ffProfile = resolveCastidoPath('kiosk_firefox_profile');
-      Directory(ffProfile).createSync(recursive: true);
+      final bool kernelEnforced = File('/usr/local/bin/castido-guest-exec').existsSync();
+      final ffProfile = kernelEnforced ? '/home/castido_guest/.castido_firefox_profile' : resolveCastidoPath('kiosk_firefox_profile');
+      if (!kernelEnforced) {
+        Directory(ffProfile).createSync(recursive: true);
+      }
       if (url.contains('youtube.com/tv')) {
         url = 'https://www.youtube.com';
       }
