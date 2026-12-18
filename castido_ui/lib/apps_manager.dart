@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'app_paths.dart';
 import 'castido_logger.dart';
 import 'tools_store.dart';
+import 'security_guard.dart';
 
 class CastidoInstalledApp {
   final String name;
