@@ -132,6 +132,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   String? _permissionDeniedMsg;
   Timer? _permissionDeniedTimer;
   DateTime _lastGuestPointerAt = DateTime.fromMillisecondsSinceEpoch(0);
+  final CastidoFastPointer _fastPointer = CastidoFastPointer();
   String _wallpaperFit = "cover";
   double _wallpaperAlignX = 0.0;
   double _wallpaperAlignY = 0.0;
@@ -240,6 +241,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         await _activateVaultOrPresetEntry(entry, closeConsole: false);
       },
       onGuestMouse: _handleGuestMouseInput,
+      onGuestMouseFastMove: (dx, dy) {
+        if (!_showDebugConsole && !_showGuestQrPopup && !_showPairingQrPopup) {
+          _fastPointer.moveRelative(dx, dy);
+        }
+      },
     );
     _devServer.start();
   }
@@ -701,6 +707,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _previewCaptureTimer?.cancel();
     _pairingTvRefreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    _fastPointer.dispose();
     _audioEngine.dispose();
     _devServer.stop();
     _focusNode.dispose();
@@ -1237,9 +1244,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     if (kind == 'move') {
       final dx = ((data['dx'] as num?)?.round() ?? 0).clamp(-600, 600);
       final dy = ((data['dy'] as num?)?.round() ?? 0).clamp(-600, 600);
-      if (dx != 0 || dy != 0) {
-        await Process.run('xdotool', ['mousemove_relative', '--', '$dx', '$dy']);
-      }
+      _fastPointer.moveRelative(dx, dy);
       return true;
     }
 

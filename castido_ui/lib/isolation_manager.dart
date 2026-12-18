@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'app_paths.dart';
@@ -217,5 +218,53 @@ class CastidoIsolationManager {
     final escaped = preparedCmd.replaceAll("'", "'\"'\"'");
     CastidoLogger.info('Kernel Isolation: launching as castido_guest UID');
     return "/usr/local/bin/castido-guest-exec '$escaped'";
+  }
+}
+
+class CastidoFastPointer {
+  Process? _proc;
+  bool _starting = false;
+
+  Future<void> _ensureStarted() async {
+    if (_proc != null || _starting) return;
+    _starting = true;
+    try {
+      _proc = await Process.start('xdotool', ['-']);
+      _proc!.exitCode.then((_) {
+        _proc = null;
+      });
+    } catch (_) {
+      _proc = null;
+    } finally {
+      _starting = false;
+    }
+  }
+
+  void moveRelative(int dx, int dy) {
+    final sx = dx.clamp(-600, 600);
+    final sy = dy.clamp(-600, 600);
+    if (sx == 0 && sy == 0) return;
+    if (_proc == null) {
+      _ensureStarted().then((_) {
+        try {
+          _proc?.stdin.writeln('mousemove_relative -- $sx $sy');
+        } catch (_) {}
+      });
+      return;
+    }
+    try {
+      _proc!.stdin.writeln('mousemove_relative -- $sx $sy');
+    } catch (_) {
+      _proc = null;
+      _ensureStarted();
+    }
+  }
+
+  void dispose() {
+    try {
+      _proc?.stdin.close();
+      _proc?.kill();
+    } catch (_) {}
+    _proc = null;
   }
 }

@@ -26,6 +26,7 @@ class CastidoDevServer {
   final void Function(String? action, String? command) onAction;
   final Future<void> Function(CastidoThemeEntry entry) onActivateInstalledTheme;
   final Future<bool> Function(Map<String, dynamic> payload) onGuestMouse;
+  final void Function(int dx, int dy) onGuestMouseFastMove;
 
   CastidoDevServer({
     this.port = 2026,
@@ -41,6 +42,7 @@ class CastidoDevServer {
     required this.onAction,
     required this.onActivateInstalledTheme,
     required this.onGuestMouse,
+    required this.onGuestMouseFastMove,
   });
 
   Future<void> start() async {
@@ -186,9 +188,20 @@ class CastidoDevServer {
       return r.json();
     },
     moveMouse: async (dx, dy) => {
+      if (window.__castidoMouseWs && window.__castidoMouseWs.readyState === 1) {
+        window.__castidoMouseWs.send('m:' + Math.round(dx) + ',' + Math.round(dy));
+        return { ok: true };
+      }
       const r = await fetch('/api/guest/mouse', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'move', dx: dx, dy: dy }) });
       if (r.status === 403) refreshStatus();
       return r.json();
+    },
+    connectMouseWs: () => {
+      try {
+        if (window.__castidoMouseWs && window.__castidoMouseWs.readyState <= 1) return;
+        const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+        window.__castidoMouseWs = new WebSocket(proto + location.host + '/ws/guest_mouse?token=' + encodeURIComponent(token));
+      } catch (_) {}
     },
     click: async () => {
       const r = await fetch('/api/guest/mouse', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'click', button: 1 }) });
@@ -229,6 +242,34 @@ class CastidoDevServer {
 
     final path = req.uri.path;
     CastidoLogger.info('HTTP ${req.method} $path');
+
+    if (path == '/ws/guest_mouse') {
+      final tok = req.uri.queryParameters['token'] ?? req.headers.value('x-castido-guest-token');
+      if (!guestManager.isTokenValid(tok) || !guestManager.config.allowTouchpad || !WebSocketTransformer.isUpgradeRequest(req)) {
+        res.statusCode = HttpStatus.forbidden;
+        await res.close();
+        return;
+      }
+      try {
+        final ws = await WebSocketTransformer.upgrade(req);
+        ws.listen((msg) {
+          if (!guestManager.config.enabled || !guestManager.config.allowTouchpad) {
+            ws.close();
+            return;
+          }
+          final s = msg.toString();
+          if (s.startsWith('m:')) {
+            final parts = s.substring(2).split(',');
+            if (parts.length == 2) {
+              final dx = int.tryParse(parts[0]) ?? 0;
+              final dy = int.tryParse(parts[1]) ?? 0;
+              if (dx != 0 || dy != 0) onGuestMouseFastMove(dx, dy);
+            }
+          }
+        });
+      } catch (_) {}
+      return;
+    }
 
     try {
       if (req.method == 'GET' && path == '/guest_sdk.js') {

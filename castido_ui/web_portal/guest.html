@@ -7,7 +7,7 @@
 <style>
   :root { --accent: #00F5D4; --bg: #050811; --card: #0f172a; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body { background: var(--bg); color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 16px 16px 84px; text-align: center; }
+  body { background: var(--bg); color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 16px 16px 90px; text-align: center; }
   h2 { color: var(--accent); letter-spacing: 2px; margin: 4px 0; font-size: 22px; }
   .sub { font-size: 11px; color: #64748b; letter-spacing: 2px; margin-bottom: 12px; }
   .pill { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-bottom: 12px; background: #0f172a; border: 1px solid #1e293b; color: #94a3b8; transition: all .2s; }
@@ -15,7 +15,7 @@
   .pill.err { border-color: #ef444488; color: #f87171; background: #2a0a0e; }
   .card { background: var(--card); border: 1px solid #1e293b; border-radius: 18px; padding: 14px; max-width: 440px; margin: 12px auto; }
   .title { font-size: 11px; color: #94a3b8; letter-spacing: 1.5px; font-weight: 700; margin: 0 0 10px; }
-  .dpad { display: grid; grid-template-columns: repeat(3, 70px); gap: 12px; justify-content: center; margin: 6px 0; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 72px); gap: 12px; justify-content: center; margin: 6px 0; }
   button { background: #1e293b; color: var(--accent); border: 1px solid #00f5d444; border-radius: 14px; padding: 13px 10px; font-weight: 800; font-size: 15px; cursor: pointer; transition: transform .08s, background .12s; }
   button:active { background: var(--accent); color: #000; transform: scale(0.96); }
   .okbtn { background: #00f5d422; font-size: 14px; border-color: var(--accent); }
@@ -23,46 +23,8 @@
   .row button { flex: 1; min-width: 68px; font-size: 12.5px; padding: 10px 8px; }
   input { width: 100%; background: #020617; color: #e2e8f0; border: 1px solid #334155; border-radius: 12px; padding: 11px 12px; margin: 4px 0 10px; font-size: 14px; }
   .hidden { display: none !important; }
-  .touchpad {
-    position: relative;
-    overflow: hidden;
-    height: 220px;
-    background: radial-gradient(circle at center, #080d17 0%, #020408 100%);
-    border: 1px solid #1e293b;
-    border-radius: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #475569;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.9px;
-    touch-action: none;
-    user-select: none;
-    margin-bottom: 10px;
-    box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.85);
-  }
-  .touch-orb {
-    position: absolute;
-    width: 74px;
-    height: 74px;
-    margin-left: -37px;
-    margin-top: -37px;
-    border-radius: 50%;
-    pointer-events: none;
-    opacity: 0;
-    transform: scale(0.6);
-    background: radial-gradient(circle, rgba(255,255,255,0.45) 0%, rgba(0,245,212,0.30) 42%, rgba(0,245,212,0.0) 72%);
-    box-shadow: 0 0 22px rgba(0, 245, 212, 0.35);
-    transition: opacity 0.12s ease, transform 0.12s ease;
-  }
-  .touch-orb.active { opacity: 1; transform: scale(1.0); }
-  .touch-orb.rclick {
-    background: radial-gradient(circle, rgba(255,255,255,0.55) 0%, rgba(251,191,36,0.48) 45%, rgba(251,191,36,0.0) 75%);
-    transform: scale(1.24);
-  }
 
-  .kb-dock-bar {
+  .dock-bar {
     position: fixed;
     left: 50%;
     bottom: 0;
@@ -75,79 +37,60 @@
     border-left: 1px solid #1e293b;
     border-right: 1px solid #1e293b;
     border-radius: 18px 18px 0 0;
-    padding: 10px 16px 14px;
+    padding: 8px 14px 12px;
     z-index: 900;
     touch-action: none;
-    cursor: pointer;
     box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.65);
   }
-  .drawer-pill {
-    width: 46px;
-    height: 4px;
-    background: #00f5d488;
-    border-radius: 99px;
-    margin: 0 auto 7px;
+  .drawer-pill { width: 46px; height: 4px; background: #00f5d488; border-radius: 99px; margin: 0 auto 8px; }
+  .dock-btns { display: flex; gap: 8px; }
+  .dock-btn { flex: 1; padding: 10px 8px; font-size: 12px; border-radius: 12px; background: #111c33; border: 1px solid #00f5d444; color: var(--accent); font-weight: 800; }
+
+  .drawer-backdrop {
+    position: fixed; inset: 0; background: rgba(2, 6, 23, 0.58); z-index: 950;
+    opacity: 0; pointer-events: none; transition: opacity 0.24s ease;
   }
-  .kb-drawer-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(2, 6, 23, 0.58);
-    z-index: 950;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.25s ease;
-  }
-  .kb-drawer-backdrop.open { opacity: 1; pointer-events: auto; }
-  .kb-drawer {
-    position: fixed;
-    left: 50%;
-    bottom: 0;
-    width: 100%;
-    max-width: 460px;
-    background: #0b1120;
-    border-top: 1.5px solid #00f5d488;
-    border-left: 1px solid #1e293b;
-    border-right: 1px solid #1e293b;
-    border-radius: 22px 22px 0 0;
-    padding: 10px 14px 18px;
-    z-index: 1000;
-    transform: translate(-50%, 105%);
-    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+  .input-drawer {
+    position: fixed; left: 50%; bottom: 0; width: 100%; max-width: 460px;
+    background: #0b1120; border-top: 1.5px solid #00f5d488; border-left: 1px solid #1e293b; border-right: 1px solid #1e293b;
+    border-radius: 22px 22px 0 0; padding: 10px 14px 18px; z-index: 1000;
+    transform: translate(-50%, 105%); transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
     box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.85);
   }
-  .kb-drawer.open { transform: translate(-50%, 0); }
-  .kb-drawer-handle {
-    padding: 4px 0 10px;
-    touch-action: none;
-    cursor: grab;
+  .input-drawer.open { transform: translate(-50%, 0); }
+  .drawer-handle { padding: 4px 0 8px; touch-action: none; cursor: grab; }
+  .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .mode-tabs { display: flex; gap: 6px; background: #050811; padding: 4px; border-radius: 12px; border: 1px solid #1e293b; }
+  .mode-tab { padding: 6px 12px; font-size: 11.5px; border-radius: 9px; border: none; background: transparent; color: #94a3b8; font-weight: 800; }
+  .mode-tab.active { background: var(--accent); color: #000; }
+  .close-btn { padding: 6px 10px; font-size: 12px; border-radius: 10px; background: #1e293b; color: #94a3b8; border: 1px solid #334155; }
+
+  .touchpad {
+    position: relative; overflow: hidden; height: 225px;
+    background: radial-gradient(circle at center, #080d17 0%, #020408 100%);
+    border: 1px solid #1e293b; border-radius: 16px;
+    display: flex; align-items: center; justify-content: center;
+    color: #475569; font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px;
+    touch-action: none; user-select: none; margin-bottom: 10px;
+    box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.85);
   }
-  .kb-drawer-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
+  .touch-orb {
+    position: absolute; width: 74px; height: 74px; margin-left: -37px; margin-top: -37px;
+    border-radius: 50%; pointer-events: none; opacity: 0; transform: scale(0.6);
+    background: radial-gradient(circle, rgba(255,255,255,0.45) 0%, rgba(0,245,212,0.30) 42%, rgba(0,245,212,0.0) 72%);
+    box-shadow: 0 0 22px rgba(0, 245, 212, 0.35);
+    transition: opacity 0.10s ease, transform 0.10s ease;
   }
-  .close-btn {
-    padding: 5px 10px;
-    font-size: 12px;
-    border-radius: 10px;
-    background: #1e293b;
-    color: #94a3b8;
-    border: 1px solid #334155;
+  .touch-orb.active { opacity: 1; transform: scale(1.0); }
+  .touch-orb.rclick {
+    background: radial-gradient(circle, rgba(255,255,255,0.55) 0%, rgba(251,191,36,0.48) 45%, rgba(251,191,36,0.0) 75%);
+    transform: scale(1.24);
   }
-  .kbd-grid { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+
+  .kbd-grid { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
   .kbd-row { display: flex; gap: 4px; justify-content: center; }
-  .kbd-key {
-    flex: 1;
-    padding: 10px 2px;
-    border-radius: 9px;
-    font-size: 13px;
-    font-weight: 700;
-    background: #111c33;
-    color: #e2e8f0;
-    border: 1px solid #1e293b;
-    min-width: 0;
-  }
+  .kbd-key { flex: 1; padding: 10px 2px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #111c33; color: #e2e8f0; border: 1px solid #1e293b; min-width: 0; }
   .kbd-key.wide { flex: 1.7; color: var(--accent); border-color: #00f5d444; }
   .kbd-key.space { flex: 4; }
   .locked-box { max-width: 400px; margin: 40px auto; padding: 26px; background: #19090b; border: 1px solid #ef444466; border-radius: 18px; color: #fca5a5; }
@@ -164,21 +107,6 @@
   </div>
 
   <div id="remoteView" class="hidden">
-    <div id="touchpadCard" class="card hidden">
-      <div class="title">VIRTUAL TOUCHPAD</div>
-      <div id="touchArea" class="touchpad">
-        <div id="touchOrb" class="touch-orb"></div>
-        <span>SLIDE: MOVE • TAP: CLICK • 2x TAP: DBL • HOLD: RIGHT-CLICK</span>
-      </div>
-      <div class="row">
-        <button onclick="gMouse({kind:'click',button:1})">Left</button>
-        <button onclick="gMouse({kind:'click',button:1,double:true})">2x Click</button>
-        <button onclick="gMouse({kind:'click',button:3})">Right Click</button>
-        <button onclick="gMouse({kind:'scroll',dir:'up'})">▲</button>
-        <button onclick="gMouse({kind:'scroll',dir:'down'})">▼</button>
-      </div>
-    </div>
-
     <div id="dpadCard" class="card hidden">
       <div class="title">NAVIGATION</div>
       <div class="dpad">
@@ -209,28 +137,49 @@
     </div>
   </div>
 
-  <div id="kbDockBar" class="kb-dock-bar hidden" onclick="openKbDrawer()">
+  <div id="dockBar" class="dock-bar hidden">
     <div class="drawer-pill"></div>
-    <div style="font-size:11.5px;font-weight:800;letter-spacing:1.3px;color:var(--accent);">▲ SWIPE UP FOR SAFE KEYBOARD</div>
+    <div class="dock-btns">
+      <button id="dockTpBtn" class="dock-btn hidden" onclick="openInputDrawer('touchpad')">🖱 Touchpad</button>
+      <button id="dockKbBtn" class="dock-btn hidden" onclick="openInputDrawer('keyboard')">⌨ Keyboard</button>
+    </div>
   </div>
 
-  <div id="kbBackdrop" class="kb-drawer-backdrop" onclick="closeKbDrawer()"></div>
-  <div id="kbDrawer" class="kb-drawer">
-    <div id="kbDrawerHandle" class="kb-drawer-handle">
-      <div class="drawer-pill"></div>
+  <div id="drawerBackdrop" class="drawer-backdrop" onclick="closeInputDrawer()"></div>
+  <div id="inputDrawer" class="input-drawer">
+    <div id="drawerHandle" class="drawer-handle"><div class="drawer-pill"></div></div>
+    <div class="drawer-head">
+      <div class="mode-tabs">
+        <button id="tabTpBtn" class="mode-tab hidden" onclick="setDrawerMode('touchpad')">🖱 Touchpad</button>
+        <button id="tabKbBtn" class="mode-tab hidden" onclick="setDrawerMode('keyboard')">⌨ Keyboard</button>
+      </div>
+      <button class="close-btn" onclick="closeInputDrawer()">▼ Hide</button>
     </div>
-    <div class="kb-drawer-head">
-      <span class="title" style="margin:0;">SAFE KEYBOARD DRAWER</span>
-      <button class="close-btn" onclick="closeKbDrawer()">▼ Hide</button>
+
+    <div id="tpPane" class="hidden">
+      <div id="touchArea" class="touchpad">
+        <div id="touchOrb" class="touch-orb"></div>
+        <span>SLIDE: MOVE • TAP: CLICK • 2x TAP: DBL • HOLD: RIGHT-CLICK</span>
+      </div>
+      <div class="row">
+        <button onclick="gMouse({kind:'click',button:1})">Left</button>
+        <button onclick="gMouse({kind:'click',button:1,double:true})">2x Click</button>
+        <button onclick="gMouse({kind:'click',button:3})">Right Click</button>
+        <button onclick="gMouse({kind:'scroll',dir:'up'})">▲</button>
+        <button onclick="gMouse({kind:'scroll',dir:'down'})">▼</button>
+      </div>
     </div>
-    <input id="kbInput" placeholder="Type text to search or send to app..." oninput="gKey('text', this.value)">
-    <div class="row" style="margin-bottom:6px;">
-      <button onclick="kbBackspace()">⌫ Back</button>
-      <button onclick="gKey('enter', '')">↵ Enter</button>
-      <button onclick="kbSendExternal()">Send to App</button>
-      <button onclick="kbClear()">✕ Clear</button>
+
+    <div id="kbPane" class="hidden">
+      <input id="kbInput" placeholder="Type text to search or send to app..." oninput="gKey('text', this.value)">
+      <div class="row" style="margin-bottom:6px;">
+        <button onclick="kbBackspace()">⌫ Back</button>
+        <button onclick="gKey('enter', '')">↵ Enter</button>
+        <button onclick="kbSendExternal()">Send to App</button>
+        <button onclick="kbClear()">✕ Clear</button>
+      </div>
+      <div id="softKbd" class="kbd-grid"></div>
     </div>
-    <div id="softKbd" class="kbd-grid"></div>
   </div>
 
 <script>
@@ -243,25 +192,51 @@ if (token) {
   token = localStorage.getItem('castido_guest_token') || '';
 }
 
+let perms = { allowTouchpad: false, allowKeyboard: false };
+let drawerMode = 'keyboard';
+let mouseWs = null;
+
 function hdrs() {
   return { 'Content-Type': 'application/json', 'X-Castido-Guest-Token': token };
 }
 
-function openKbDrawer() {
-  document.getElementById('kbDrawer').classList.add('open');
-  document.getElementById('kbBackdrop').classList.add('open');
+function ensureMouseWs() {
+  if (!token || !perms.allowTouchpad) return;
+  if (mouseWs && (mouseWs.readyState === WebSocket.OPEN || mouseWs.readyState === WebSocket.CONNECTING)) return;
+  try {
+    const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    mouseWs = new WebSocket(proto + location.host + '/ws/guest_mouse?token=' + encodeURIComponent(token));
+    mouseWs.onclose = () => { mouseWs = null; };
+  } catch (_) { mouseWs = null; }
 }
 
-function closeKbDrawer() {
-  document.getElementById('kbDrawer').classList.remove('open');
-  document.getElementById('kbBackdrop').classList.remove('open');
+function setDrawerMode(mode) {
+  if (mode === 'touchpad' && !perms.allowTouchpad) mode = 'keyboard';
+  if (mode === 'keyboard' && !perms.allowKeyboard) mode = 'touchpad';
+  drawerMode = mode;
+  document.getElementById('tpPane').classList.toggle('hidden', mode !== 'touchpad');
+  document.getElementById('kbPane').classList.toggle('hidden', mode !== 'keyboard');
+  document.getElementById('tabTpBtn').classList.toggle('active', mode === 'touchpad');
+  document.getElementById('tabKbBtn').classList.toggle('active', mode === 'keyboard');
+  if (mode === 'touchpad') ensureMouseWs();
+}
+
+function openInputDrawer(mode) {
+  setDrawerMode(mode || drawerMode);
+  document.getElementById('inputDrawer').classList.add('open');
+  document.getElementById('drawerBackdrop').classList.add('open');
+}
+
+function closeInputDrawer() {
+  document.getElementById('inputDrawer').classList.remove('open');
+  document.getElementById('drawerBackdrop').classList.remove('open');
 }
 
 async function syncStatus() {
   const pill = document.getElementById('statusPill');
   const locked = document.getElementById('lockedView');
   const remote = document.getElementById('remoteView');
-  const dock = document.getElementById('kbDockBar');
+  const dock = document.getElementById('dockBar');
 
   if (!token) {
     pill.className = 'pill err';
@@ -269,7 +244,7 @@ async function syncStatus() {
     locked.classList.remove('hidden');
     remote.classList.add('hidden');
     dock.classList.add('hidden');
-    closeKbDrawer();
+    closeInputDrawer();
     return;
   }
 
@@ -283,7 +258,7 @@ async function syncStatus() {
       locked.classList.remove('hidden');
       remote.classList.add('hidden');
       dock.classList.add('hidden');
-      closeKbDrawer();
+      closeInputDrawer();
       return;
     }
 
@@ -293,9 +268,22 @@ async function syncStatus() {
     remote.classList.remove('hidden');
 
     const p = d.permissions || {};
-    document.getElementById('touchpadCard').classList.toggle('hidden', !p.allowTouchpad);
-    dock.classList.toggle('hidden', !p.allowKeyboard);
-    if (!p.allowKeyboard) closeKbDrawer();
+    perms = p;
+    const canTp = !!p.allowTouchpad;
+    const canKb = !!p.allowKeyboard;
+    dock.classList.toggle('hidden', !canTp && !canKb);
+    document.getElementById('dockTpBtn').classList.toggle('hidden', !canTp);
+    document.getElementById('dockKbBtn').classList.toggle('hidden', !canKb);
+    document.getElementById('tabTpBtn').classList.toggle('hidden', !canTp);
+    document.getElementById('tabKbBtn').classList.toggle('hidden', !canKb);
+    if (!canTp && !canKb) {
+      closeInputDrawer();
+    } else {
+      if (drawerMode === 'touchpad' && !canTp) setDrawerMode('keyboard');
+      if (drawerMode === 'keyboard' && !canKb) setDrawerMode('touchpad');
+      if (canTp) ensureMouseWs();
+    }
+
     document.getElementById('dpadCard').classList.toggle('hidden', !p.allowDpad);
     document.getElementById('volCard').classList.toggle('hidden', !p.allowVolume);
     document.getElementById('themesCard').classList.toggle('hidden', !p.allowThemes);
@@ -413,8 +401,8 @@ function kbPressChar(ch) {
 })();
 
 (function initDrawerGestures() {
-  const dock = document.getElementById('kbDockBar');
-  const handle = document.getElementById('kbDrawerHandle');
+  const dock = document.getElementById('dockBar');
+  const handle = document.getElementById('drawerHandle');
   let dockStartY = null;
   if (dock) {
     dock.addEventListener('touchstart', (e) => { dockStartY = e.touches[0].clientY; }, { passive: true });
@@ -422,7 +410,7 @@ function kbPressChar(ch) {
       if (dockStartY === null) return;
       if (dockStartY - e.touches[0].clientY > 24) {
         dockStartY = null;
-        openKbDrawer();
+        openInputDrawer(perms.allowTouchpad ? 'touchpad' : 'keyboard');
       }
     }, { passive: true });
     dock.addEventListener('touchend', () => { dockStartY = null; });
@@ -434,7 +422,7 @@ function kbPressChar(ch) {
       if (drwStartY === null) return;
       if (e.touches[0].clientY - drwStartY > 28) {
         drwStartY = null;
-        closeKbDrawer();
+        closeInputDrawer();
       }
     }, { passive: true });
     handle.addEventListener('touchend', () => { drwStartY = null; });
@@ -453,10 +441,18 @@ function kbPressChar(ch) {
   let holdTimer = null, singleTapTimer = null;
 
   function flushMoveQueue() {
-    if (sendingMove) return;
     const sx = Math.round(pendingX);
     const sy = Math.round(pendingY);
     if (sx === 0 && sy === 0) return;
+
+    if (mouseWs && mouseWs.readyState === WebSocket.OPEN) {
+      pendingX -= sx;
+      pendingY -= sy;
+      mouseWs.send('m:' + sx + ',' + sy);
+      return;
+    }
+
+    if (sendingMove) return;
     pendingX -= sx;
     pendingY -= sy;
     sendingMove = true;
@@ -479,6 +475,7 @@ function kbPressChar(ch) {
   }
 
   function startPointer(clientX, clientY) {
+    ensureMouseWs();
     lastX = clientX;
     lastY = clientY;
     pendingX = 0; pendingY = 0;
@@ -509,7 +506,7 @@ function kbPressChar(ch) {
       moved = true;
       clearTimeout(holdTimer);
     }
-    const gain = dist > 14 ? 4.4 : (dist > 5 ? 3.2 : 2.3);
+    const gain = dist > 14 ? 4.2 : (dist > 5 ? 3.0 : 2.1);
     pendingX += dx * gain;
     pendingY += dy * gain;
     flushMoveQueue();
