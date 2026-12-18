@@ -34,6 +34,7 @@ class CastidoDebugConsole extends StatefulWidget {
   final bool hasThemeVideo;
   final bool themeAudioMuted;
   final bool themeVideoPaused;
+  final double bootSoundVolume;
   final List<Map<String, dynamic>> themeSettingsSchema;
   final Map<String, dynamic> userPrefs;
   final VoidCallback onClose;
@@ -54,6 +55,8 @@ class CastidoDebugConsole extends StatefulWidget {
   final VoidCallback onShowGuestQrOnTv;
   final VoidCallback onShowPairingQrOnTv;
   final VoidCallback onAppsChanged;
+  final ValueChanged<double> onBootSoundVolumeChanged;
+  final VoidCallback onTestBootSound;
 
   const CastidoDebugConsole({
     super.key,
@@ -77,6 +80,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.hasThemeVideo,
     required this.themeAudioMuted,
     required this.themeVideoPaused,
+    required this.bootSoundVolume,
     required this.themeSettingsSchema,
     required this.userPrefs,
     required this.onClose,
@@ -97,6 +101,8 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.onShowGuestQrOnTv,
     required this.onShowPairingQrOnTv,
     required this.onAppsChanged,
+    required this.onBootSoundVolumeChanged,
+    required this.onTestBootSound,
   });
 
   @override
@@ -116,11 +122,13 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   bool _showToken = false;
   bool _installing = false;
   bool _showStoreSubTab = false;
+  late double _bootVol;
 
   @override
   void initState() {
     super.initState();
     _activeTab = widget.initialTab;
+    _bootVol = widget.bootSoundVolume.clamp(0.0, 1.0);
     _wallpaperCtrl.text = widget.activeWallpaperPath;
     _wifiSsidCtrl.text = widget.guestManager.config.wifiSsid;
     _wifiPassCtrl.text = widget.guestManager.config.wifiPassword;
@@ -1473,6 +1481,104 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                 onPressed: () => widget.onSystemAction('power_off'),
                 icon: const Icon(Icons.power_settings_new_rounded, size: 18),
                 label: const Text('Power Off'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        // Boot Sound Slider Card (OFF <- Mid 50% -> MAX)
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                _bootVol <= 0.005
+                    ? Icons.notifications_off_rounded
+                    : (_bootVol >= 0.995 ? Icons.graphic_eq_rounded : Icons.volume_up_rounded),
+                size: 19,
+                color: _bootVol <= 0.005 ? Colors.redAccent : widget.accentColor,
+              ),
+              const SizedBox(width: 10),
+              const Text(
+                'Boot Sound',
+                style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 4,
+                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                    overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                    activeTrackColor: _bootVol <= 0.005 ? Colors.redAccent : widget.accentColor,
+                    inactiveTrackColor: Colors.white12,
+                    thumbColor: _bootVol <= 0.005 ? Colors.redAccent : Colors.white,
+                  ),
+                  child: Slider(
+                    value: _bootVol,
+                    min: 0.0,
+                    max: 1.0,
+                    divisions: 20,
+                    onChanged: (v) {
+                      setState(() => _bootVol = v);
+                    },
+                    onChangeEnd: (v) {
+                      final snapped = v <= 0.025 ? 0.0 : (v >= 0.975 ? 1.0 : v);
+                      setState(() => _bootVol = snapped);
+                      widget.onBootSoundVolumeChanged(snapped);
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 58,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _bootVol <= 0.005
+                      ? Colors.redAccent.withOpacity(0.18)
+                      : (_bootVol >= 0.995
+                          ? const Color(0xFF38EF7D).withOpacity(0.20)
+                          : widget.accentColor.withOpacity(0.18)),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _bootVol <= 0.005
+                        ? Colors.redAccent.withOpacity(0.7)
+                        : (_bootVol >= 0.995
+                            ? const Color(0xFF38EF7D).withOpacity(0.85)
+                            : widget.accentColor.withOpacity(0.6)),
+                  ),
+                ),
+                child: Text(
+                  _bootVol <= 0.005
+                      ? 'OFF'
+                      : (_bootVol >= 0.995 ? 'MAX' : '${(_bootVol * 100).round()}%'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.8,
+                    color: _bootVol <= 0.005
+                        ? Colors.redAccent
+                        : (_bootVol >= 0.995 ? const Color(0xFF38EF7D) : widget.accentColor),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: 'Preview Boot Sound',
+                onPressed: _bootVol <= 0.005 ? null : widget.onTestBootSound,
+                icon: Icon(
+                  Icons.play_circle_outline_rounded,
+                  size: 20,
+                  color: _bootVol <= 0.005 ? Colors.white24 : widget.accentColor,
+                ),
               ),
             ],
           ),

@@ -57,7 +57,7 @@ class CastidoHomeScreen extends StatefulWidget {
   State<CastidoHomeScreen> createState() => _CastidoHomeScreenState();
 }
 
-class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindingObserver {
+class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   String _adminToken = "";
   late final CastidoGuestManager _guestManager;
   late final CastidoProfileManager _profileManager;
@@ -105,6 +105,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   bool _activeThemeIsBuiltIn = true;
   String _startupSoundUrl = "";
   String _bgAudioUrl = "";
+  double _bootSoundVolume = 0.50;
+  bool _isInitialBoot = true;
+  bool _showBootSplash = true;
+  late final AnimationController _bootSplashCtrl;
   bool _themeAudioMuted = false;
   bool _themeVideoPaused = false;
   bool _hasThemeAudio = false;
@@ -159,6 +163,18 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _guestManager.init().then((_) { if (mounted) setState(() {}); });
     WidgetsBinding.instance.addObserver(this);
     _audioEngine = CastidoAudioEngine();
+    _bootSplashCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    );
+    _bootSplashCtrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() => _showBootSplash = false);
+        _focusNode.requestFocus();
+      }
+    });
+    _bootSplashCtrl.forward();
+    _loadOsConfigSync();
     _loadActiveThemeMeta();
     _loadFallbackDefaults();
     _loadWallpaperConfig();
@@ -463,10 +479,22 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
           _selectedIndex = 0;
 
-          // Start audio according to user mute pref
+          // Start audio according to user mute pref & Boot Sound slider
           _audioEngine.isMuted = _themeAudioMuted;
           _audioEngine.stopStartupSound();
-          if (_startupSoundUrl.isNotEmpty && !_themeAudioMuted) {
+          if (_isInitialBoot) {
+            _isInitialBoot = false;
+            if (_bootSoundVolume > 0.005 && !_themeAudioMuted) {
+              if (_startupSoundUrl.isNotEmpty) {
+                _audioEngine.playStartupSound(_startupSoundUrl, volume: _bootSoundVolume);
+              } else {
+                final chime = _resolveBundledAssetPath('assets/audio/boot_chime.wav');
+                if (chime.isNotEmpty) {
+                  _audioEngine.playStartupSound(chime, volume: _bootSoundVolume);
+                }
+              }
+            }
+          } else if (_startupSoundUrl.isNotEmpty && !_themeAudioMuted) {
             _audioEngine.playStartupSound(_startupSoundUrl, volume: startVol);
           }
           if (_bgAudioUrl.isNotEmpty) {
@@ -482,6 +510,15 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     } catch (e) {
       setState(() => _lastJsonError = e.toString());
       _notify("JSON/Script Error! Triple-Click Logo for Debug Console");
+    }
+    if (_isInitialBoot) {
+      _isInitialBoot = false;
+      if (_bootSoundVolume > 0.005 && !_themeAudioMuted) {
+        final chime = _resolveBundledAssetPath('assets/audio/boot_chime.wav');
+        if (chime.isNotEmpty) {
+          _audioEngine.playStartupSound(chime, volume: _bootSoundVolume);
+        }
+      }
     }
   }
 
@@ -611,6 +648,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
   @override
   void dispose() {
+    _bootSplashCtrl.dispose();
     _clockTimer.cancel();
     _volumeOsdTimer?.cancel();
     _previewCaptureTimer?.cancel();
@@ -707,6 +745,39 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     } else if (state == AppLifecycleState.resumed) {
       _audioEngine.resumeAfterApp();
     }
+  }
+
+  void _loadOsConfigSync() {
+    try {
+      final f = File(resolveCastidoPath('os_config.json'));
+      if (f.existsSync()) {
+        final d = jsonDecode(f.readAsStringSync());
+        if (d is Map && d['bootSoundVolume'] is num) {
+          _bootSoundVolume = (d['bootSoundVolume'] as num).toDouble().clamp(0.0, 1.0);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveOsConfig() async {
+    try {
+      await File(resolveCastidoPath('os_config.json')).writeAsString(jsonEncode({
+        'bootSoundVolume': _bootSoundVolume,
+      }));
+    } catch (_) {}
+  }
+
+  String _resolveBundledAssetPath(String relAsset) {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final candidates = [
+      resolveCastidoPath('data/flutter_assets/$relAsset'),
+      resolveCastidoPath(relAsset),
+      '$exeDir/data/flutter_assets/$relAsset',
+    ];
+    for (final p in candidates) {
+      if (File(p).existsSync()) return p;
+    }
+    return '';
   }
 
   void _loadActiveThemeMeta() {
@@ -1748,6 +1819,7 @@ _requestOpenConsole(tab: 'guest');
                   hasThemeVideo: _hasThemeVideo,
                   themeAudioMuted: _themeAudioMuted,
                   themeVideoPaused: _themeVideoPaused,
+                  bootSoundVolume: _bootSoundVolume,
                   themeSettingsSchema: _themeSettingsSchema,
                   userPrefs: _userPrefs,
                   onClose: () {
@@ -1851,10 +1923,226 @@ _requestOpenConsole(tab: 'guest');
                     _safeRunShell(cmd);
                     _notify("Opening Tool...");
                   },
+                  onBootSoundVolumeChanged: (vol) async {
+                    setState(() => _bootSoundVolume = vol.clamp(0.0, 1.0));
+                    await _saveOsConfig();
+                  },
+                  onTestBootSound: () {
+                    if (_bootSoundVolume <= 0.005) {
+                      _notify("Boot Sound is OFF");
+                      return;
+                    }
+                    final chime = _resolveBundledAssetPath('assets/audio/boot_chime.wav');
+                    if (chime.isNotEmpty) {
+                      _audioEngine.playStartupSound(chime, volume: _bootSoundVolume);
+                    }
+                  },
                 ),
+              if (_showBootSplash) _buildBootSplashOverlay(size),
             ],
           ),
         ),
+    );
+  }
+
+  Widget _buildBootSplashOverlay(Size size) {
+    return AnimatedBuilder(
+      animation: _bootSplashCtrl,
+      builder: (context, _) {
+        final double t = _bootSplashCtrl.value;
+
+        // Stage 1 (0.00..0.28): Core ignition & light-sweep reveal
+        // Stage 2 (0.28..0.72): Living glowing pulse + typography reveal
+        // Stage 3 (0.72..1.00): Optical zoom + smooth dissolve to active theme
+        final double logoReveal = ((t - 0.02) / 0.24).clamp(0.0, 1.0);
+        final double logoEase = Curves.easeOutCubic.transform(logoReveal);
+
+        final double pulseWave = math.sin(((t - 0.22).clamp(0.0, 1.0)) * math.pi * 3.0);
+        final double glowPulse = (t > 0.22 && t < 0.78) ? (0.5 + 0.5 * pulseWave) : 0.3;
+
+        final double sweepPos = ((t - 0.08) / 0.44).clamp(0.0, 1.0);
+        final bool sweepActive = t >= 0.08 && t <= 0.54;
+
+        final double textReveal = ((t - 0.20) / 0.24).clamp(0.0, 1.0);
+        final double textEase = Curves.easeOutCubic.transform(textReveal);
+
+        final double fadeOutRaw = ((t - 0.72) / 0.28).clamp(0.0, 1.0);
+        final double overlayOpacity = 1.0 - Curves.easeInOutCubic.transform(fadeOutRaw);
+        final double exitScale = 1.0 + (0.035 * Curves.easeInCubic.transform(fadeOutRaw));
+
+        final double logoScale = (0.88 + 0.12 * logoEase) * (1.0 + 0.022 * glowPulse);
+        final double ringProgress = ((t - 0.04) / 0.46).clamp(0.0, 1.0);
+        final double ringAlpha = (t < 0.55)
+            ? Curves.easeOut.transform((t / 0.15).clamp(0.0, 1.0)) * (1.0 - ((t - 0.38) / 0.20).clamp(0.0, 1.0))
+            : 0.0;
+
+        Widget logoWidget = Image.asset(
+          'assets/images/logo.png',
+          width: 96,
+          height: 96,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.high,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => const Icon(Icons.bolt_rounded, color: Color(0xFF00E5FF), size: 72),
+        );
+
+        if (sweepActive) {
+          final double center = -0.35 + sweepPos * 1.70;
+          logoWidget = ShaderMask(
+            blendMode: BlendMode.srcATop,
+            shaderCallback: (Rect bounds) {
+              return LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                stops: [
+                  (center - 0.22).clamp(0.0, 1.0),
+                  center.clamp(0.0, 1.0),
+                  (center + 0.22).clamp(0.0, 1.0),
+                ],
+                colors: [
+                  Colors.transparent,
+                  Colors.white.withOpacity(0.55),
+                  Colors.transparent,
+                ],
+              ).createShader(bounds);
+            },
+            child: logoWidget,
+          );
+        }
+
+        return IgnorePointer(
+          ignoring: t > 0.72,
+          child: Opacity(
+            opacity: overlayOpacity.clamp(0.0, 1.0),
+            child: Container(
+              width: size.width,
+              height: size.height,
+              color: const Color(0xFF030508),
+              child: Transform.scale(
+                scale: exitScale,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // Ambient Cyan Radial Halo
+                    Container(
+                      width: 340,
+                      height: 340,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            const Color(0xFF00E5FF).withOpacity((0.12 + 0.14 * glowPulse) * logoEase),
+                            const Color(0xFF0077FF).withOpacity((0.05 + 0.06 * glowPulse) * logoEase),
+                            Colors.transparent,
+                          ],
+                          stops: const [0.0, 0.45, 1.0],
+                        ),
+                      ),
+                    ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 148,
+                          height: 148,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              if (ringAlpha > 0.01)
+                                CustomPaint(
+                                  size: const Size(140, 140),
+                                  painter: _SplashAuraRingPainter(
+                                    progress: ringProgress,
+                                    alpha: ringAlpha,
+                                    rotation: t * math.pi * 2.2,
+                                  ),
+                                ),
+                              Transform.scale(
+                                scale: logoScale,
+                                child: Opacity(
+                                  opacity: logoEase,
+                                  child: logoWidget,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        Transform.translate(
+                          offset: Offset(0, 10 * (1.0 - textEase)),
+                          child: Opacity(
+                            opacity: textEase,
+                            child: Column(
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    const Text(
+                                      'CASTIDO',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 5.5,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF00E5FF).withOpacity(0.16),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: const Color(0xFF00E5FF).withOpacity(0.6)),
+                                      ),
+                                      child: const Text(
+                                        '2.0',
+                                        style: TextStyle(
+                                          color: Color(0xFF00E5FF),
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 1.0,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'BY AS-INVENTIONS',
+                                  style: TextStyle(
+                                    color: const Color(0xFF00E5FF).withOpacity(0.75),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 3.4,
+                                  ),
+                                ),
+                                const SizedBox(height: 22),
+                                SizedBox(
+                                  width: 132,
+                                  height: 2.2,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(2),
+                                    child: LinearProgressIndicator(
+                                      value: (t / 0.72).clamp(0.0, 1.0),
+                                      backgroundColor: Colors.white10,
+                                      valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF00E5FF)),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1983,6 +2271,58 @@ _requestOpenConsole(tab: 'guest');
       ),
     );
   }
+}
+
+class _SplashAuraRingPainter extends CustomPainter {
+  final double progress;
+  final double alpha;
+  final double rotation;
+
+  _SplashAuraRingPainter({
+    required this.progress,
+    required this.alpha,
+    required this.rotation,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2 - 4;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final basePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..color = const Color(0xFF00E5FF).withOpacity(0.14 * alpha);
+    canvas.drawCircle(center, radius, basePaint);
+
+    final sweepPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round
+      ..shader = SweepGradient(
+        startAngle: 0.0,
+        endAngle: math.pi * 1.4,
+        colors: [
+          Colors.transparent,
+          const Color(0xFF00E5FF).withOpacity(0.85 * alpha),
+          Colors.white.withOpacity(0.9 * alpha),
+        ],
+        transform: GradientRotation(rotation),
+      ).createShader(rect);
+
+    canvas.drawArc(
+      rect,
+      rotation,
+      math.pi * (0.4 + 1.1 * progress),
+      false,
+      sweepPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SplashAuraRingPainter old) =>
+      old.progress != progress || old.alpha != alpha || old.rotation != rotation;
 }
 
 class _MathExprParser {
