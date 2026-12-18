@@ -305,7 +305,7 @@ class CastidoDevServer {
           const dpadActs = {'up', 'down', 'left', 'right', 'select'};
           const volActs = {'vol_up', 'vol_down', 'vol_mute'};
           if (dpadActs.contains(act) && cfg.allowDpad) {
-            onAction(act, null);
+            onAction('guest_dpad_$act', null);
             res.write(jsonEncode({'ok': true}));
           } else if (volActs.contains(act) && cfg.allowVolume) {
             onAction(act, null);
@@ -313,6 +313,54 @@ class CastidoDevServer {
           } else {
             res.statusCode = HttpStatus.forbidden;
             res.write(jsonEncode({'ok': false, 'error': 'Action not permitted for guests'}));
+          }
+        }
+      } else if (path == '/api/guest/mouse') {
+        res.statusCode = HttpStatus.forbidden;
+        res.headers.contentType = ContentType.json;
+        CastidoLogger.warn('Security: Guest attempted Mouse/Trackpad access (Blocked 403)');
+        res.write(jsonEncode({'ok': false, 'error': 'Mouse/Trackpad strictly locked to Paired Admin Companion'}));
+      } else if (req.method == 'POST' && path == '/api/admin/input') {
+        res.headers.contentType = ContentType.json;
+        if (!_isAdminAuthorized(req)) {
+          await _sendForbiddenAdmin(res);
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          final kind = (data['kind'] ?? '').toString().toLowerCase();
+          if (kind == 'mouse_move') {
+            final dx = ((data['dx'] as num?)?.round() ?? 0).clamp(-600, 600);
+            final dy = ((data['dy'] as num?)?.round() ?? 0).clamp(-600, 600);
+            await Process.run('xdotool', ['mousemove_relative', '--', '$dx', '$dy']);
+            res.write(jsonEncode({'ok': true}));
+          } else if (kind == 'mouse_click') {
+            final btn = ((data['button'] as num?)?.toInt() ?? 1).clamp(1, 3);
+            final dbl = data['double'] == true;
+            await Process.run('xdotool', ['click', if (dbl) ...['--repeat', '2'], '$btn']);
+            res.write(jsonEncode({'ok': true}));
+          } else if (kind == 'mouse_scroll') {
+            final btn = (data['dir'] ?? 'down').toString().toLowerCase() == 'up' ? '4' : '5';
+            await Process.run('xdotool', ['click', btn]);
+            res.write(jsonEncode({'ok': true}));
+          } else if (kind == 'key') {
+            final key = (data['key'] ?? '').toString().trim();
+            if (RegExp(r'^[a-zA-Z0-9_+\-]+$').hasMatch(key) && key.length <= 32) {
+              await Process.run('xdotool', ['key', '--clearmodifiers', key]);
+              res.write(jsonEncode({'ok': true}));
+            } else {
+              res.statusCode = HttpStatus.badRequest;
+              res.write(jsonEncode({'ok': false, 'error': 'Invalid key name'}));
+            }
+          } else if (kind == 'type') {
+            final txt = (data['text'] ?? '').toString().replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '');
+            final bounded = txt.length > 200 ? txt.substring(0, 200) : txt;
+            if (bounded.isNotEmpty) {
+              await Process.run('xdotool', ['type', '--clearmodifiers', '--', bounded]);
+            }
+            res.write(jsonEncode({'ok': true}));
+          } else {
+            res.statusCode = HttpStatus.badRequest;
+            res.write(jsonEncode({'ok': false, 'error': 'Unknown admin input kind'}));
           }
         }
       } else if (req.method == 'POST' && path == '/api/guest/keyboard') {

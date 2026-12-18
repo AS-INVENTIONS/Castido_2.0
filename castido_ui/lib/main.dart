@@ -23,6 +23,7 @@ import 'qr_showcase.dart';
 import 'apps_manager.dart';
 import 'profile_manager.dart';
 import 'kiosk_tools.dart';
+import 'isolation_manager.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 void main() {
@@ -555,17 +556,25 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
   }
 
-  void _safeRunShell(String cmd, {bool pauseMedia = false}) {
+  void _safeRunShell(String cmd, {bool pauseMedia = false, bool asGuest = false}) {
     if (cmd.trim().isEmpty) return;
     if (!CastidoSecurityGuard.isShellCommandSafe(cmd)) {
       _notify("Blocked Unsafe Shell Command!");
       return;
     }
-    final prepared = CastidoKioskTools.prepareCommand(
+    if (asGuest && !CastidoIsolationManager.isCommandAllowedForGuest(cmd)) {
+      CastidoLogger.warn('Security: Blocked guest launch of restricted command: $cmd');
+      _notify("Blocked: Restricted in Guest Mode!");
+      return;
+    }
+    String prepared = CastidoKioskTools.prepareCommand(
       cmd,
       adShield: _kioskAdShield,
       shortsAutoScroll: _kioskShortsAutoScroll,
     );
+    if (asGuest) {
+      prepared = CastidoIsolationManager.wrapCommandForGuestIfProvisioned(prepared);
+    }
     if (pauseMedia) {
       _audioEngine.pauseForAppLaunch();
     }
@@ -576,6 +585,17 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     final action = overlay['action']?.toString().toLowerCase();
     final cmd = overlay['command'] ?? overlay['cmd'];
 
+    if (action != null && action.startsWith('guest_dpad_')) {
+      final dir = action.substring('guest_dpad_'.length);
+      if (dir == 'up' || dir == 'left') {
+        _rotate(-1);
+      } else if (dir == 'down' || dir == 'right') {
+        _rotate(1);
+      } else if (dir == 'select' && _apps.isNotEmpty) {
+        _launchApp(_apps[_selectedIndex], asGuest: true);
+      }
+      return;
+    }
     if (action == 'prev' || action == 'up' || action == 'left' || action == 'navigate_prev') {
       _rotate(-1);
     } else if (action == 'next' || action == 'down' || action == 'right' || action == 'navigate_next') {
@@ -588,6 +608,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       setState(() => _showDebugConsole = !_showDebugConsole);
       if (!_showDebugConsole) _focusNode.requestFocus();
     } else if (action != null && action.startsWith('guest_key_')) {
+      if (!_guestManager.config.enabled || !_guestManager.config.allowKeyboard || _showDebugConsole || _showGuestQrPopup || _showPairingQrPopup) {
+        CastidoLogger.warn('Guest Input Shield: blocked key injection while console/popup open or guest disabled');
+        return;
+      }
       final kind = action.substring('guest_key_'.length);
       final val = (cmd ?? '').toString();
       if (_engineMode == 'eval') {
@@ -606,12 +630,20 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       if (kind == 'send' && val.isNotEmpty) {
         final safe = val.replaceAll(RegExp(r"[^a-zA-Z0-9 .,\-_@?!]"), '');
         if (safe.isNotEmpty) {
-          Process.start('bash', ['-c', "command -v xdotool >/dev/null && xdotool type --clearmodifiers -- '$safe'"]);
+          CastidoIsolationManager.isActiveX11WindowSafeForGuestInput().then((isSafeWin) {
+            if (isSafeWin) {
+              Process.start('xdotool', ['type', '--clearmodifiers', '--', safe]);
+            }
+          });
         }
       } else if (kind == 'enter' && _engineMode == 'canvas' && _apps.isNotEmpty) {
-        _launchApp(_apps[_selectedIndex]);
+        _launchApp(_apps[_selectedIndex], asGuest: true);
       } else if (kind == 'enter') {
-        Process.start('bash', ['-c', 'command -v xdotool >/dev/null && xdotool key Return']);
+        CastidoIsolationManager.isActiveX11WindowSafeForGuestInput().then((isSafeWin) {
+          if (isSafeWin) {
+            Process.start('xdotool', ['key', 'Return']);
+          }
+        });
       }
       return;
     } else if (action == 'focus_search') {
@@ -1240,10 +1272,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       );
   }
 
-  void _launchApp(Map<String, dynamic> app) {
+  void _launchApp(Map<String, dynamic> app, {bool asGuest = false}) {
     final cmd = app['cmd'] as String?;
     if (cmd != null && cmd.isNotEmpty) {
-      _safeRunShell(cmd, pauseMedia: true);
+      _safeRunShell(cmd, pauseMedia: true, asGuest: asGuest);
     }
     _notify("Launching ${app['name']}...");
   }

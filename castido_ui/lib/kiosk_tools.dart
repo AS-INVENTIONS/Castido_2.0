@@ -17,6 +17,9 @@ class CastidoKioskBrowserInfo {
 }
 
 class CastidoKioskTools {
+  static const String _smartTvUserAgent =
+      'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/4.0 Chrome/94.0.4606.31 TV Safari/537.36';
+
   static CastidoKioskBrowserInfo detectBrowser() {
     const chromiumCandidates = [
       'chromium',
@@ -29,7 +32,7 @@ class CastidoKioskTools {
         return CastidoKioskBrowserInfo(
           executable: bin,
           isChromiumFamily: true,
-          displayName: '$bin (Extension Shield Ready)',
+          displayName: '$bin (Kiosk Tools Ready)',
         );
       }
     }
@@ -37,7 +40,7 @@ class CastidoKioskTools {
       return const CastidoKioskBrowserInfo(
         executable: 'firefox',
         isChromiumFamily: false,
-        displayName: 'firefox (Fallback — install chromium for Ad-Shield)',
+        displayName: 'firefox (Fallback — install chromium for Kiosk Tools)',
       );
     }
     return const CastidoKioskBrowserInfo(
@@ -65,29 +68,13 @@ class CastidoKioskTools {
       extDir.createSync(recursive: true);
     }
 
+    // ToS-Safe Manifest V3 Extension: NO network request blocking (avoids YouTube anti-adblock freezes).
+    // Uses Smart Auto-Skip Assist + Ad-Mute Assist + Shorts/Reels Auto-Scroll.
     final manifest = {
       'manifest_version': 3,
-      'name': 'Castido 2.0 Smart TV Kiosk Shield',
-      'version': '1.0.0',
-      'description': 'OS-level Ad-Shield and Shorts/Reels Auto-Scroll for Castido Kiosk',
-      'permissions': ['declarativeNetRequest'],
-      'host_permissions': [
-        '*://*.youtube.com/*',
-        '*://*.googlevideo.com/*',
-        '*://*.doubleclick.net/*',
-        '*://*.googlesyndication.com/*',
-        '*://*.googleadservices.com/*',
-        '*://*.instagram.com/*',
-      ],
-      'declarative_net_request': {
-        'rule_resources': [
-          {
-            'id': 'castido_ad_rules',
-            'enabled': adShield,
-            'path': 'rules.json',
-          }
-        ]
-      },
+      'name': 'Castido 2.0 Smart TV Kiosk Assist',
+      'version': '1.1.0',
+      'description': 'Smart Ad-Skipper, Mute Assist & Shorts/Reels Auto-Scroll for Castido Kiosk',
       'content_scripts': [
         {
           'matches': ['*://*.youtube.com/*', '*://*.instagram.com/*'],
@@ -97,79 +84,11 @@ class CastidoKioskTools {
       ],
     };
 
-    final rules = adShield
-        ? [
-            {
-              'id': 1,
-              'priority': 1,
-              'action': {'type': 'block'},
-              'condition': {
-                'urlFilter': '||doubleclick.net^',
-                'resourceTypes': ['script', 'xmlhttprequest', 'sub_frame', 'image']
-              }
-            },
-            {
-              'id': 2,
-              'priority': 1,
-              'action': {'type': 'block'},
-              'condition': {
-                'urlFilter': '||googlesyndication.com^',
-                'resourceTypes': ['script', 'xmlhttprequest', 'sub_frame', 'image']
-              }
-            },
-            {
-              'id': 3,
-              'priority': 1,
-              'action': {'type': 'block'},
-              'condition': {
-                'urlFilter': '||googleadservices.com^',
-                'resourceTypes': ['script', 'xmlhttprequest', 'sub_frame', 'image']
-              }
-            },
-            {
-              'id': 4,
-              'priority': 1,
-              'action': {'type': 'block'},
-              'condition': {
-                'urlFilter': '||youtube.com/pagead/',
-                'resourceTypes': ['script', 'xmlhttprequest', 'sub_frame', 'image', 'other']
-              }
-            },
-            {
-              'id': 5,
-              'priority': 1,
-              'action': {'type': 'block'},
-              'condition': {
-                'urlFilter': '||youtube.com/api/stats/ads',
-                'resourceTypes': ['xmlhttprequest', 'ping', 'other']
-              }
-            },
-            {
-              'id': 6,
-              'priority': 1,
-              'action': {'type': 'block'},
-              'condition': {
-                'urlFilter': '||youtube.com/ptracking',
-                'resourceTypes': ['xmlhttprequest', 'ping', 'other']
-              }
-            },
-            {
-              'id': 7,
-              'priority': 1,
-              'action': {'type': 'block'},
-              'condition': {
-                'urlFilter': '||youtube.com/get_midroll_info',
-                'resourceTypes': ['xmlhttprequest', 'other']
-              }
-            },
-          ]
-        : <Map<String, dynamic>>[];
-
     final contentJs = '''(function () {
   if (window.__castidoKioskLoaded) return;
   window.__castidoKioskLoaded = true;
 
-  const AD_SHIELD = ${adShield ? 'true' : 'false'};
+  const AD_SKIP_ASSIST = ${adShield ? 'true' : 'false'};
   const SHORTS_AUTOSCROLL = ${shortsAutoScroll ? 'true' : 'false'};
 
   function showBadge(text) {
@@ -201,30 +120,16 @@ class CastidoKioskTools {
   }
 
   const parts = [];
-  if (AD_SHIELD) parts.push('Ad-Shield ON');
+  if (AD_SKIP_ASSIST) parts.push('Ad-Skip Assist ON');
   if (SHORTS_AUTOSCROLL) parts.push('Shorts Auto-Scroll ON');
   if (parts.length > 0) {
     setTimeout(() => showBadge('CASTIDO KIOSK: ' + parts.join(' • ')), 1200);
   }
 
-  if (AD_SHIELD) {
-    const style = document.createElement('style');
-    style.textContent = [
-      'ytd-ad-slot-renderer',
-      'ytd-banner-promo-renderer',
-      'ytd-in-feed-ad-layout-renderer',
-      'ytd-promoted-sparkles-web-renderer',
-      'ytd-display-ad-renderer',
-      '.ytp-ad-overlay-container',
-      '.ytp-ad-image-overlay',
-      '#masthead-ad',
-      'ytlr-ad-overlay-renderer',
-      '{ display: none !important; }'
-    ].join(', ');
-    (document.head || document.documentElement).appendChild(style);
-
+  // 1. ToS-Safe Smart Ad-Skipper & Mute Assist (clicks visible Skip button & mutes during ad)
+  if (AD_SKIP_ASSIST) {
     let savedMuted = null;
-    function runAdShield() {
+    function runAdSkipAssist() {
       try {
         const skipSelectors = [
           '.ytp-skip-ad-button',
@@ -249,24 +154,19 @@ class CastidoKioskTools {
         if (adActive && video) {
           if (savedMuted === null) savedMuted = video.muted;
           video.muted = true;
-          if (isFinite(video.duration) && video.duration > 0.4) {
-            video.currentTime = Math.max(0, video.duration - 0.08);
-          } else {
-            video.playbackRate = 16.0;
-          }
         } else if (!adActive && video && savedMuted !== null) {
           video.muted = savedMuted;
-          video.playbackRate = 1.0;
           savedMuted = null;
         }
       } catch (_) {}
     }
 
-    setInterval(runAdShield, 320);
-    const mo = new MutationObserver(runAdShield);
+    setInterval(runAdSkipAssist, 350);
+    const mo = new MutationObserver(runAdSkipAssist);
     mo.observe(document.documentElement, { childList: true, subtree: true });
   }
 
+  // 2. YouTube Shorts & Instagram Reels Auto-Scroll
   if (SHORTS_AUTOSCROLL) {
     let lastAdvanceAt = 0;
     let lastTimeMap = new WeakMap();
@@ -326,7 +226,8 @@ class CastidoKioskTools {
 ''';
 
     File('${extDir.path}${Platform.pathSeparator}manifest.json').writeAsStringSync(const JsonEncoder.withIndent('  ').convert(manifest));
-    File('${extDir.path}${Platform.pathSeparator}rules.json').writeAsStringSync(const JsonEncoder.withIndent('  ').convert(rules));
+    final rulesFile = File('${extDir.path}${Platform.pathSeparator}rules.json');
+    if (rulesFile.existsSync()) rulesFile.deleteSync();
     File('${extDir.path}${Platform.pathSeparator}content.js').writeAsStringSync(contentJs);
     return extDir.path;
   }
@@ -350,7 +251,7 @@ class CastidoKioskTools {
     final urlMatch = RegExp(r'(https?://[a-zA-Z0-9\-._~:/?#\[\]@!$&()*+,;=%]+)').firstMatch(rest);
     if (urlMatch == null) return trimmed;
 
-    final url = urlMatch.group(1)!;
+    String url = urlMatch.group(1)!;
     final bool wantsKiosk = rest.contains('--kiosk');
     final browser = detectBrowser();
 
@@ -373,6 +274,10 @@ class CastidoKioskTools {
         '--autoplay-policy=no-user-gesture-required',
       ];
 
+      if (url.contains('youtube.com/tv')) {
+        args.add('--user-agent="$_smartTvUserAgent"');
+      }
+
       if (adShield || shortsAutoScroll) {
         final extPath = syncExtensionFiles(
           adShield: adShield,
@@ -383,11 +288,17 @@ class CastidoKioskTools {
 
       args.add('"$url"');
       final cmdOut = args.join(' ');
-      CastidoLogger.info('Kiosk launch (${browser.executable}, AdShield=$adShield, ShortsAuto=$shortsAutoScroll): $url');
+      CastidoLogger.info('Kiosk launch (${browser.executable}, AdSkip=$adShield, ShortsAuto=$shortsAutoScroll): $url');
       return cmdOut;
     } else {
-      final cmdOut = '${browser.executable} ${wantsKiosk ? '--kiosk ' : ''}"$url"';
-      CastidoLogger.info('Kiosk fallback (${browser.executable}): $url');
+      // Isolated Firefox Kiosk profile (won't hijack personal desktop Firefox window)
+      final ffProfile = resolveCastidoPath('kiosk_firefox_profile');
+      Directory(ffProfile).createSync(recursive: true);
+      if (url.contains('youtube.com/tv')) {
+        url = 'https://www.youtube.com';
+      }
+      final cmdOut = '${browser.executable} --no-remote -profile "$ffProfile" ${wantsKiosk ? '--kiosk ' : ''}"$url"';
+      CastidoLogger.info('Kiosk fallback (${browser.executable} isolated profile): $url');
       return cmdOut;
     }
   }

@@ -13,6 +13,7 @@ import 'guest_manager.dart';
 import 'profile_manager.dart';
 import 'apps_manager.dart';
 import 'kiosk_tools.dart';
+import 'isolation_manager.dart';
 
 class CastidoDebugConsole extends StatefulWidget {
   final String serverIp;
@@ -135,6 +136,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   late bool _adShield;
   late bool _shortsAuto;
   late CastidoKioskBrowserInfo _kioskBrowser;
+  late CastidoIsolationStatus _isolationStatus;
 
   @override
   void initState() {
@@ -144,6 +146,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     _adShield = widget.kioskAdShield;
     _shortsAuto = widget.kioskShortsAutoScroll;
     _kioskBrowser = CastidoKioskTools.detectBrowser();
+    _isolationStatus = CastidoIsolationManager.inspectSync();
     _wallpaperCtrl.text = widget.activeWallpaperPath;
     _wifiSsidCtrl.text = widget.guestManager.config.wifiSsid;
     _wifiPassCtrl.text = widget.guestManager.config.wifiPassword;
@@ -951,6 +954,60 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
             ],
           ),
         ),
+        const SizedBox(height: 16),
+        const Text(
+          'KERNEL & INPUT ISOLATION AUDIT',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _isolationStatus.isKernelEnforced
+                  ? const Color(0xFF38EF7D).withOpacity(0.55)
+                  : Colors.amber.withOpacity(0.45),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    _isolationStatus.isKernelEnforced ? Icons.verified_user_rounded : Icons.security_rounded,
+                    size: 18,
+                    color: _isolationStatus.isKernelEnforced ? const Color(0xFF38EF7D) : Colors.amber,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _isolationStatus.isKernelEnforced
+                        ? 'Kernel UID Isolation ACTIVE (castido_guest UID ${_isolationStatus.guestUid})'
+                        : 'Host Dev Mode (App Shields Active • ISO Script Enforces Kernel UID)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: _isolationStatus.isKernelEnforced ? const Color(0xFF38EF7D) : Colors.amber,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Shell User: ${_isolationStatus.currentUser} (UID ${_isolationStatus.currentUid})  •  Base Dir Mode: ${_isolationStatus.baseDirMode}  •  Sensitive Configs 600: ${_isolationStatus.sensitiveFilesLocked ? "YES" : "HOST-DEV"}',
+                style: const TextStyle(color: Colors.white60, fontSize: 11, fontFamily: 'monospace'),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Active Protections: Mouse/Trackpad 403 for Guests • Terminal/Console Input Shield • Safe App Whitelist',
+                style: TextStyle(color: Colors.white54, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -1647,8 +1704,8 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                 dense: true,
                 activeColor: widget.accentColor,
                 secondary: Icon(Icons.shield_rounded, color: _adShield ? const Color(0xFF38EF7D) : Colors.white38, size: 20),
-                title: const Text('Kiosk Ad-Shield (Block & Auto-Skip Ads)', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                subtitle: const Text('Blocks ad trackers & auto-skips YouTube video/overlay ads in Chromium Kiosk', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                title: const Text('Kiosk Smart Ad-Skipper & Mute Assist', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                subtitle: const Text('ToS-safe: auto-clicks Skip Ad & mutes during ads in Chromium Kiosk (no network block)', style: TextStyle(color: Colors.white38, fontSize: 11)),
                 value: _adShield,
                 onChanged: (v) {
                   setState(() => _adShield = v);
