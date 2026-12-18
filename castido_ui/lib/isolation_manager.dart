@@ -138,36 +138,40 @@ class CastidoIsolationManager {
     );
   }
 
-  /// Classifies the currently focused X11 window for Guest Input Execution Gate.
-  /// Returns 'castido', 'media', or 'blocked' (Terminals, File Managers, Admin tools).
-  static Future<String> classifyActiveX11Window() async {
+  /// Classifies the active X11 window with target Window ID to eliminate TOCTOU race conditions.
+  static Future<Map<String, String?>> classifyActiveX11WindowWithId() async {
     try {
       final idRes = await Process.run('xdotool', ['getactivewindow']);
-      if (idRes.exitCode != 0) return 'blocked';
+      if (idRes.exitCode != 0) return {'status': 'blocked', 'winId': null};
       final winId = idRes.stdout.toString().trim();
-      if (winId.isEmpty) return 'blocked';
+      if (winId.isEmpty) return {'status': 'blocked', 'winId': null};
 
       final clsRes = await Process.run('xdotool', ['getwindowclassname', winId]);
       final nameRes = await Process.run('xdotool', ['getwindowname', winId]);
       final combined = '${clsRes.stdout} ${nameRes.stdout}'.toLowerCase();
 
       if (combined.contains('castido')) {
-        return 'castido';
+        return {'status': 'castido', 'winId': winId};
       }
       for (final bad in _blockedWindowTokens) {
         if (combined.contains(bad)) {
-          return 'blocked';
+          return {'status': 'blocked', 'winId': winId};
         }
       }
       for (final good in _allowedGuestWindowTokens) {
         if (combined.contains(good)) {
-          return 'media';
+          return {'status': 'media', 'winId': winId};
         }
       }
-      return 'blocked';
+      return {'status': 'blocked', 'winId': winId};
     } catch (_) {
-      return 'blocked';
+      return {'status': 'blocked', 'winId': null};
     }
+  }
+
+  static Future<String> classifyActiveX11Window() async {
+    final res = await classifyActiveX11WindowWithId();
+    return res['status'] ?? 'blocked';
   }
 
   /// Ensures Guest remote cannot inject xdotool typing into Admin Terminals,

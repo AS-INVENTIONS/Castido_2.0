@@ -65,7 +65,13 @@ class CastidoKioskTools {
     required bool shortsAutoScroll,
   }) {
     final bool kernelEnforced = File('/usr/local/bin/castido-guest-exec').existsSync();
-    final extDir = Directory(kernelEnforced ? '/tmp/castido_kiosk_ext' : resolveCastidoPath('kiosk_ext'));
+    final String baseDir = kernelEnforced
+        ? (Platform.environment['XDG_RUNTIME_DIR'] ?? '/tmp')
+        : resolveCastidoPath('kiosk_ext');
+    final extDir = Directory(kernelEnforced ? '$baseDir/castido_kiosk_ext' : baseDir);
+    if (extDir.existsSync() && FileSystemEntity.isLinkSync(extDir.path)) {
+      try { extDir.deleteSync(recursive: false); } catch (_) {}
+    }
     if (!extDir.existsSync()) {
       extDir.createSync(recursive: true);
     }

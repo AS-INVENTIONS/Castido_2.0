@@ -1248,7 +1248,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       return true;
     }
 
-    final winClass = await CastidoIsolationManager.classifyActiveX11Window();
+    final winInfo = await CastidoIsolationManager.classifyActiveX11WindowWithId();
+    final winClass = winInfo['status'] ?? 'blocked';
+    final targetWinId = winInfo['winId'];
+
     if (winClass == 'blocked') {
       if (kind == 'click') {
         _triggerPermissionDenied('Protected Admin Window / Terminal / Console');
@@ -1258,7 +1261,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
     if (kind == 'scroll') {
       final btn = (data['dir'] ?? 'down').toString().toLowerCase() == 'up' ? '4' : '5';
-      await Process.run('xdotool', ['click', btn]);
+      if (winClass == 'media' && targetWinId != null) {
+        await Process.run('xdotool', ['click', '--window', targetWinId, btn]);
+      } else {
+        await Process.run('xdotool', ['click', btn]);
+      }
       return true;
     } else if (kind == 'click') {
       final btn = ((data['button'] as num?)?.toInt() ?? 1) == 3 ? 3 : 1;
@@ -1269,8 +1276,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           _triggerPermissionDenied('Desktop Context Menu Locked on Castido Shell');
           return false;
         }
+        await Process.run('xdotool', ['click', if (dbl) ...['--repeat', '2'], '$btn']);
+      } else if (winClass == 'media' && targetWinId != null) {
+        // TOCTOU Race Condition Neutralized: Direct Window ID targeting!
+        await Process.run('xdotool', ['click', '--window', targetWinId, if (dbl) ...['--repeat', '2'], '$btn']);
+      } else {
+        await Process.run('xdotool', ['click', if (dbl) ...['--repeat', '2'], '$btn']);
       }
-      await Process.run('xdotool', ['click', if (dbl) ...['--repeat', '2'], '$btn']);
       return true;
     }
     return false;

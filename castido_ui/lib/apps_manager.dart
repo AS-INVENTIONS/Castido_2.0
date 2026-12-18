@@ -278,6 +278,37 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
     widget.onAppsChanged();
   }
 
+  Future<void> _installApk() async {
+    try {
+      final whichWaydroid = await Process.run('which', ['waydroid']);
+      if (whichWaydroid.exitCode != 0 || whichWaydroid.stdout.toString().trim().isEmpty) {
+        _toast('Waydroid is not installed. Please install it from Official Tools Store first!');
+        return;
+      }
+      final result = await Process.run('zenity', [
+        '--file-selection',
+        '--title=Select Android Package (*.apk)',
+        '--file-filter=Android Package (*.apk) | *.apk *.APK',
+      ]);
+      if (result.exitCode != 0) return;
+      final srcPath = result.stdout.toString().trim();
+      if (srcPath.isEmpty || !File(srcPath).existsSync()) return;
+
+      setState(() => _busy = true);
+      _toast('Installing Android APK...');
+      final res = await Process.run('pkexec', ['waydroid', 'app', 'install', srcPath]);
+      if (mounted) {
+        setState(() => _busy = false);
+        _reload();
+        widget.onAppsChanged();
+        _toast(res.exitCode == 0 ? 'Installed Android App (.apk)!' : 'APK install failed/cancelled');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _busy = false);
+      _toast('APK error: $e');
+    }
+  }
+
   Future<void> _installAppImage() async {
     try {
       final result = await Process.run('zenity', [
@@ -532,6 +563,12 @@ Categories=Utility;
               icon: const Icon(Icons.terminal_rounded, size: 16),
               label: const Text('+ Install .AppImage', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
             ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E293B), foregroundColor: const Color(0xFF3DDC84), side: BorderSide(color: const Color(0xFF3DDC84).withOpacity(0.6)), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+              onPressed: _busy ? null : _installApk,
+              icon: const Icon(Icons.android_rounded, size: 16),
+              label: const Text('+ Install .apk', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+            ),
           ],
         ),
         const SizedBox(height: 14),
@@ -658,7 +695,13 @@ Categories=Utility;
                   ),
                   IconButton(
                     tooltip: 'Launch App',
-                    onPressed: () => widget.onRunSystemTool(app.execCmd),
+                    onPressed: () {
+                    if (!CastidoSecurityGuard.isShellCommandSafe(app.execCmd)) {
+                      _toast('Security Alert: Blocked unsafe launch command in .desktop file!');
+                      return;
+                    }
+                    widget.onRunSystemTool(app.execCmd);
+                  },
                     icon: Icon(Icons.play_arrow_rounded, color: widget.accentColor, size: 20),
                   ),
                   IconButton(

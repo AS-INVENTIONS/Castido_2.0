@@ -564,6 +564,22 @@ async function gWallpaper() {
   document.getElementById('wpInput').value = '';
 }
 
+// Phone Screen Unlock & Tab Return Auto-Reconnect Shield
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    syncStatus();
+    ensureMouseWs();
+  }
+});
+window.addEventListener('focus', () => {
+  syncStatus();
+  ensureMouseWs();
+});
+window.addEventListener('online', () => {
+  syncStatus();
+  ensureMouseWs();
+});
+
 syncStatus();
 setInterval(syncStatus, 5000);
 </script>

@@ -9,9 +9,47 @@ import 'security_guard.dart';
 import 'theme_installer.dart';
 import 'theme_vault.dart';
 
+
+class _CastidoRateLimiter {
+  final Map<String, List<int>> _requestTimestamps = {};
+  final Map<String, List<int>> _failedAuthTimestamps = {};
+  final Map<String, int> _lockoutUntil = {};
+
+  bool isIpAllowed(String ip) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final lockedUntil = _lockoutUntil[ip] ?? 0;
+    if (now < lockedUntil) return false;
+
+    final reqs = _requestTimestamps.putIfAbsent(ip, () => []);
+    reqs.removeWhere((t) => now - t > 1000);
+    if (reqs.length >= 45) {
+      CastidoLogger.warn('Rate limit exceeded: IP $ip flooded >45 req/sec');
+      return false;
+    }
+    reqs.add(now);
+    return true;
+  }
+
+  void recordFailedAuth(String ip) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final fails = _failedAuthTimestamps.putIfAbsent(ip, () => []);
+    fails.removeWhere((t) => now - t > 120000); // 2 minutes window
+    fails.add(now);
+    if (fails.length >= 5) {
+      _lockoutUntil[ip] = now + 300000; // 5 minutes lockout
+      CastidoLogger.error('SECURITY LOCKOUT: IP $ip blocked for 5 minutes after 5 failed auth attempts');
+    }
+  }
+
+  void recordSuccessfulAuth(String ip) {
+    _failedAuthTimestamps.remove(ip);
+  }
+}
+
 class CastidoDevServer {
   HttpServer? _server;
   String localIp = '127.0.0.1';
+  final _CastidoRateLimiter _rateLimiter = _CastidoRateLimiter();
   final int port;
   final String adminToken;
   final CastidoGuestManager guestManager;
@@ -240,8 +278,16 @@ class CastidoDevServer {
       return;
     }
 
+    final clientIp = req.connectionInfo?.remoteAddress.address ?? 'unknown';
+    if (!_rateLimiter.isIpAllowed(clientIp)) {
+      res.statusCode = HttpStatus.tooManyRequests;
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode({'ok': false, 'error': 'Too Many Requests / IP temporarily locked'}));
+      await res.close();
+      return;
+    }
     final path = req.uri.path;
-    CastidoLogger.info('HTTP ${req.method} $path');
+    CastidoLogger.info('HTTP ${req.method} $path from $clientIp');
 
     if (path == '/ws/guest_mouse') {
       final tok = req.uri.queryParameters['token'] ?? req.headers.value('x-castido-guest-token');
@@ -523,7 +569,12 @@ class CastidoDevServer {
           handshakeProofBase64: (data['handshakeProofBase64'] ?? '').toString(),
           adminPassword: (data['adminPassword'] ?? '').toString(),
         );
-        if (out['ok'] != true) res.statusCode = HttpStatus.forbidden;
+                if (out['ok'] != true) {
+          res.statusCode = HttpStatus.forbidden;
+          _rateLimiter.recordFailedAuth(clientIp);
+        } else {
+          _rateLimiter.recordSuccessfulAuth(clientIp);
+        }
         res.write(jsonEncode(out));
       } else if (req.method == 'GET' && path == '/api/profile/challenge') {
         res.headers.contentType = ContentType.json;
@@ -544,7 +595,12 @@ class CastidoDevServer {
           nonce: (data['nonce'] ?? '').toString(),
           signatureBase64: (data['signatureBase64'] ?? '').toString(),
         );
-        if (out['ok'] != true) res.statusCode = HttpStatus.forbidden;
+                if (out['ok'] != true) {
+          res.statusCode = HttpStatus.forbidden;
+          _rateLimiter.recordFailedAuth(clientIp);
+        } else {
+          _rateLimiter.recordSuccessfulAuth(clientIp);
+        }
         res.write(jsonEncode(out));
       } else if (req.method == 'POST' && path == '/api/profile/logout') {
         res.headers.contentType = ContentType.json;
