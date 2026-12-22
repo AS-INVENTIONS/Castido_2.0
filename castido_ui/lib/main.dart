@@ -1640,6 +1640,49 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         }
         _launchApp(match, asGuest: asGuest);
         executed++;
+      } else if (act == 'click' || act == 'tap') {
+        if (asGuest && !cfg.allowTouchpad) {
+          _triggerPermissionDenied('Segment #$i blocked: Touchpad disabled for guests');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+        final rx = (seg['rx'] as num?)?.toDouble();
+        final ry = (seg['ry'] as num?)?.toDouble();
+        final btn = ((seg['button'] as num?)?.toInt() ?? 1) == 3 ? 3 : 1;
+        final dbl = seg['double'] == true;
+
+        final winInfo = await CastidoIsolationManager.classifyActiveX11WindowWithId();
+        final winClass = winInfo['status'] ?? 'blocked';
+        final targetWinId = winInfo['winId'];
+
+        if (winClass == 'blocked') {
+          _triggerPermissionDenied('Segment #$i blocked: Protected Window Click');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+
+        if (rx != null && ry != null) {
+          if (winClass != 'media' || targetWinId == null) {
+            _triggerPermissionDenied('Segment #$i blocked: Coordinate Click Locked Outside Safe Media Window');
+            return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+          }
+          final clRx = rx.clamp(0.0, 1.0);
+          final clRy = ry.clamp(0.0, 1.0);
+          final absX = (clRx * _lastScreenSize.width).round();
+          final absY = (clRy * _lastScreenSize.height).round();
+          await Process.run('xdotool', [
+            'mousemove', '--sync', '$absX', '$absY',
+            'click', '--window', targetWinId,
+            if (dbl) ...['--repeat', '2'],
+            '$btn',
+          ]);
+        } else {
+          if (winClass == 'media' && targetWinId != null) {
+            await Process.run('xdotool', ['click', '--window', targetWinId, if (dbl) ...['--repeat', '2'], '$btn']);
+          } else if (winClass == 'castido') {
+            _lastGuestPointerAt = DateTime.now();
+            await Process.run('xdotool', ['click', if (dbl) ...['--repeat', '2'], '$btn']);
+          }
+        }
+        executed++;
       } else if (!asGuest && const {'debug', 'reload', 'reboot', 'power_off', 'cmd'}.contains(act)) {
         if (act == 'cmd') {
           final cmd = (seg['command'] ?? '').toString();

@@ -48,6 +48,16 @@
         "id": "vault_or_builtin_id"
       },
       "desc": "Switch theme if Guest allowThemes is ON"
+    },
+    {
+      "action": "click",
+      "params": {
+        "rx": 0.5,
+        "ry": 0.5,
+        "button": 1,
+        "double": false
+      },
+      "desc": "Safely click normalized coordinate (0.0..1.0) inside verified media/kiosk window"
     }
   ],
   "adminOnlyActions": [

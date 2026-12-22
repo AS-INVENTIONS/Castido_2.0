@@ -130,7 +130,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   bool _showStoreSubTab = false;
   late double _bootVol;
   final TextEditingController _batchCtrl = TextEditingController(
-    text: '[{"action":"nav","dir":"right"},{"action":"vol","op":"vol_up"},{"action":"home"},{"action":"reload"}]',
+    text: '[{"action":"nav","dir":"right"},{"action":"vol","op":"vol_up"},{"action":"click","rx":0.5,"ry":0.5},{"action":"home"}]',
   );
   String? _batchTestResult;
   bool _batchTestOk = true;
