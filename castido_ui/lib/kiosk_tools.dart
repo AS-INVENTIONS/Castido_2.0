@@ -99,27 +99,7 @@ class CastidoKioskTools {
       ],
     };
 
-    final safeTok = toolHookToken.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '');
-    final backgroundJs = '''chrome.runtime.onMessage.addListener((msg) => {
-  if (!msg || msg.type !== 'CASTIDO_DOM_LAYOUT') return;
-  const tok = '$safeTok';
-  if (!tok) return;
-  fetch('http://127.0.0.1:$serverPort/api/tools/bus', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Castido-Tool-Token': tok
-    },
-    body: JSON.stringify({
-      channel: 'ui.layout_overlay',
-      payload: {
-        source: 'chromium_kiosk',
-        title: msg.title || 'Browser',
-        items: msg.items || []
-      }
-    })
-  }).catch(() => {});
-});
+    final backgroundJs = '''// Castido Kiosk background service worker
 ''';
 
     final contentJs = '''(function () {

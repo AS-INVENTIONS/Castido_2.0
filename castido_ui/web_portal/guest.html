@@ -5,81 +5,207 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Castido 2.0 Guest Remote</title>
 <style>
-  :root { --accent: #00F5D4; --bg: #050811; --card: #0f172a; }
+  :root {
+    --accent: #00A3FF;
+    --accent2: #00F5D4;
+    --bg: #040814;
+    --glass: rgba(13, 25, 52, 0.72);
+    --border: rgba(96, 165, 250, 0.24);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body { background: var(--bg); color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 16px 16px 90px; text-align: center; }
-  h2 { color: var(--accent); letter-spacing: 2px; margin: 4px 0; font-size: 22px; }
-  .sub { font-size: 11px; color: #64748b; letter-spacing: 2px; margin-bottom: 12px; }
-  .pill { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-bottom: 12px; background: #0f172a; border: 1px solid #1e293b; color: #94a3b8; transition: all .2s; }
-  .pill.ok { border-color: #38ef7d55; color: #38ef7d; }
-  .pill.err { border-color: #ef444488; color: #f87171; background: #2a0a0e; }
-  .card { background: var(--card); border: 1px solid #1e293b; border-radius: 18px; padding: 14px; max-width: 440px; margin: 12px auto; }
-  .title { font-size: 11px; color: #94a3b8; letter-spacing: 1.5px; font-weight: 700; margin: 0 0 10px; }
-  .dpad { display: grid; grid-template-columns: repeat(3, 72px); gap: 12px; justify-content: center; margin: 6px 0; }
-  button { background: #1e293b; color: var(--accent); border: 1px solid #00f5d444; border-radius: 14px; padding: 13px 10px; font-weight: 800; font-size: 15px; cursor: pointer; transition: transform .08s, background .12s; }
-  button:active { background: var(--accent); color: #000; transform: scale(0.96); }
-  .okbtn { background: #00f5d422; font-size: 14px; border-color: var(--accent); }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-  .row button { flex: 1; min-width: 68px; font-size: 12.5px; padding: 10px 8px; }
-  input { width: 100%; background: #020617; color: #e2e8f0; border: 1px solid #334155; border-radius: 12px; padding: 11px 12px; margin: 4px 0 10px; font-size: 14px; }
+  html, body { min-height: 100%; margin: 0; }
+  body {
+    background:
+      radial-gradient(ellipse 80% 45% at 20% 0%, rgba(0, 163, 255, 0.22), transparent 65%),
+      radial-gradient(ellipse 70% 45% at 88% 12%, rgba(168, 85, 247, 0.18), transparent 65%),
+      radial-gradient(ellipse 90% 50% at 50% 100%, rgba(0, 245, 212, 0.10), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 20px 14px 104px;
+    text-align: center;
+  }
+  .shell { max-width: 440px; margin: 0 auto; }
+  .brand {
+    display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 10px;
+  }
+  .brand-title {
+    font-size: 24px; font-weight: 900; letter-spacing: 2.5px;
+    background: linear-gradient(90deg, #e0f2fe 0%, #38bdf8 55%, #00f5d4 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .brand-sub { font-size: 10.5px; letter-spacing: 2.4px; color: var(--muted); font-weight: 700; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 14px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    margin: 4px 0 14px; background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.25); color: var(--muted);
+    backdrop-filter: blur(12px); transition: all .2s ease;
+  }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; }
+  .pill.ok { border-color: rgba(56, 239, 125, 0.45); color: #6ee7b7; }
+  .pill.ok .dot { background: #38ef7d; box-shadow: 0 0 10px #38ef7d; }
+  .pill.err { border-color: rgba(248, 113, 113, 0.55); color: #fca5a5; background: rgba(42, 10, 14, 0.9); }
+  .pill.err .dot { background: #f87171; }
+
+  .toast {
+    position: fixed; top: 14px; left: 50%; transform: translate(-50%, -130%);
+    max-width: 90vw; padding: 10px 16px; border-radius: 999px;
+    background: rgba(8, 20, 44, 0.96); border: 1px solid var(--accent);
+    color: #fff; font-size: 12px; font-weight: 700; z-index: 1200;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.55);
+    transition: transform .24s cubic-bezier(.22,1,.36,1);
+    pointer-events: none;
+  }
+  .toast.show { transform: translate(-50%, 0); }
+  .toast.err { border-color: #f87171; color: #fecaca; }
+  .toast.ok { border-color: #38ef7d; color: #bbf7d0; }
+
+  .card {
+    background: var(--glass);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 16px;
+    margin: 12px 0;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255,255,255,0.08);
+  }
+  .title {
+    font-size: 10.5px; color: #7dd3fc; letter-spacing: 1.8px;
+    font-weight: 800; margin: 0 0 12px; text-transform: uppercase;
+  }
+
+  /* Tactile Circular D-Pad */
+  .dpad-ring {
+    position: relative; width: 236px; height: 236px; margin: 6px auto 14px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 40%, rgba(0,163,255,0.16), rgba(4,10,24,0.92) 72%);
+    border: 1.5px solid rgba(96, 165, 250, 0.35);
+    box-shadow: inset 0 0 28px rgba(0, 163, 255, 0.14), 0 10px 28px rgba(0,0,0,0.5);
+  }
+  .dpad-btn {
+    position: absolute; display: flex; align-items: center; justify-content: center;
+    background: transparent; border: none; color: #dbeafe; font-size: 20px; font-weight: 800;
+    cursor: pointer; border-radius: 50%; transition: all .1s ease;
+  }
+  .dpad-btn:active { background: rgba(0,163,255,0.28); color: #fff; transform: scale(0.92); }
+  .dp-up { top: 10px; left: 50%; transform: translateX(-50%); width: 76px; height: 58px; }
+  .dp-down { bottom: 10px; left: 50%; transform: translateX(-50%); width: 76px; height: 58px; }
+  .dp-left { left: 10px; top: 50%; transform: translateY(-50%); width: 58px; height: 76px; }
+  .dp-right { right: 10px; top: 50%; transform: translateY(-50%); width: 58px; height: 76px; }
+  .dp-up:active, .dp-down:active { transform: translateX(-50%) scale(0.92); }
+  .dp-left:active, .dp-right:active { transform: translateY(-50%) scale(0.92); }
+  .dp-ok {
+    top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 84px; height: 84px; border-radius: 50%;
+    background: linear-gradient(145deg, #0ea5e9, #0066ee);
+    border: 2px solid #7ce8ff; color: #fff; font-size: 16px; font-weight: 900; letter-spacing: 1px;
+    box-shadow: 0 0 22px rgba(0, 163, 255, 0.55), inset 0 2px 4px rgba(255,255,255,0.35);
+    cursor: pointer; transition: transform .08s ease;
+  }
+  .dp-ok:active { transform: translate(-50%, -50%) scale(0.93); }
+
+  button.act {
+    background: rgba(15, 29, 58, 0.88);
+    color: #e0f2fe;
+    border: 1px solid rgba(96, 165, 250, 0.28);
+    border-radius: 14px;
+    padding: 12px 12px;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    transition: transform .08s ease, background .14s ease, border-color .14s ease;
+  }
+  button.act:active {
+    background: linear-gradient(135deg, #00a3ff, #00f5d4);
+    color: #04101f; border-color: #7ce8ff; transform: scale(0.96);
+  }
+  button.primary {
+    width: 100%;
+    background: linear-gradient(135deg, #0ea5e9, #0077ff);
+    color: #fff;
+    border: 1px solid #7ce8ff;
+    border-radius: 14px;
+    padding: 13px 14px;
+    font-weight: 800;
+    font-size: 13.5px;
+    cursor: pointer;
+    box-shadow: 0 8px 20px rgba(0, 119, 255, 0.32);
+  }
+  button.primary:active { transform: scale(0.97); }
+  .row { display: flex; gap: 9px; flex-wrap: wrap; justify-content: center; }
+  .row button { flex: 1; min-width: 76px; }
+  .theme-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .theme-grid button { font-size: 12px; padding: 11px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .theme-grid button.active-theme {
+    background: rgba(0, 163, 255, 0.26); border-color: #7ce8ff; color: #fff;
+  }
+  input {
+    width: 100%; background: rgba(3, 8, 20, 0.92); color: #f8fafc;
+    border: 1px solid rgba(96, 165, 250, 0.28); border-radius: 13px;
+    padding: 12px 13px; margin: 2px 0 10px; font-size: 13.5px; outline: none;
+  }
+  input:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18); }
   .hidden { display: none !important; }
 
+  /* Floating Bottom Dock & Drawer */
   .dock-bar {
-    position: fixed;
-    left: 50%;
-    bottom: 0;
-    transform: translateX(-50%);
-    width: 100%;
-    max-width: 460px;
-    background: rgba(11, 17, 32, 0.96);
-    backdrop-filter: blur(12px);
-    border-top: 1px solid #00f5d455;
-    border-left: 1px solid #1e293b;
-    border-right: 1px solid #1e293b;
-    border-radius: 18px 18px 0 0;
-    padding: 8px 14px 12px;
-    z-index: 900;
-    touch-action: none;
-    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.65);
+    position: fixed; left: 50%; bottom: 0; transform: translateX(-50%);
+    width: 100%; max-width: 460px;
+    background: rgba(7, 15, 34, 0.92); backdrop-filter: blur(18px);
+    border-top: 1px solid rgba(56, 189, 248, 0.38);
+    border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+    border-radius: 22px 22px 0 0; padding: 8px 14px 14px;
+    z-index: 900; touch-action: none;
+    box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.65);
   }
-  .drawer-pill { width: 46px; height: 4px; background: #00f5d488; border-radius: 99px; margin: 0 auto 8px; }
+  .drawer-pill { width: 44px; height: 4px; background: rgba(125, 211, 252, 0.55); border-radius: 99px; margin: 0 auto 9px; }
   .dock-btns { display: flex; gap: 8px; }
-  .dock-btn { flex: 1; padding: 10px 8px; font-size: 12px; border-radius: 12px; background: #111c33; border: 1px solid #00f5d444; color: var(--accent); font-weight: 800; }
+  .dock-btn {
+    flex: 1; padding: 11px 10px; font-size: 12.5px; border-radius: 13px;
+    background: rgba(15, 29, 58, 0.9); border: 1px solid rgba(56, 189, 248, 0.32);
+    color: #7dd3fc; font-weight: 800; cursor: pointer;
+  }
+  .dock-btn:active { background: var(--accent); color: #04101f; }
 
   .drawer-backdrop {
-    position: fixed; inset: 0; background: rgba(2, 6, 23, 0.58); z-index: 950;
+    position: fixed; inset: 0; background: rgba(2, 6, 23, 0.62); z-index: 950;
     opacity: 0; pointer-events: none; transition: opacity 0.24s ease;
   }
   .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
   .input-drawer {
     position: fixed; left: 50%; bottom: 0; width: 100%; max-width: 460px;
-    background: #0b1120; border-top: 1.5px solid #00f5d488; border-left: 1px solid #1e293b; border-right: 1px solid #1e293b;
-    border-radius: 22px 22px 0 0; padding: 10px 14px 18px; z-index: 1000;
+    background: rgba(8, 17, 38, 0.98); border-top: 1.5px solid rgba(56, 189, 248, 0.55);
+    border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+    border-radius: 26px 26px 0 0; padding: 10px 14px 18px; z-index: 1000;
     transform: translate(-50%, 105%); transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
-    box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.85);
+    box-shadow: 0 -16px 44px rgba(0, 0, 0, 0.85);
   }
   .input-drawer.open { transform: translate(-50%, 0); }
   .drawer-handle { padding: 4px 0 8px; touch-action: none; cursor: grab; }
   .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-  .mode-tabs { display: flex; gap: 6px; background: #050811; padding: 4px; border-radius: 12px; border: 1px solid #1e293b; }
-  .mode-tab { padding: 6px 12px; font-size: 11.5px; border-radius: 9px; border: none; background: transparent; color: #94a3b8; font-weight: 800; }
-  .mode-tab.active { background: var(--accent); color: #000; }
-  .close-btn { padding: 6px 10px; font-size: 12px; border-radius: 10px; background: #1e293b; color: #94a3b8; border: 1px solid #334155; }
+  .mode-tabs { display: flex; gap: 6px; background: #030814; padding: 4px; border-radius: 12px; border: 1px solid var(--border); }
+  .mode-tab { padding: 7px 12px; font-size: 11.5px; border-radius: 9px; border: none; background: transparent; color: var(--muted); font-weight: 800; cursor: pointer; }
+  .mode-tab.active { background: linear-gradient(135deg, #00a3ff, #00f5d4); color: #04101f; }
+  .close-btn { padding: 7px 12px; font-size: 12px; border-radius: 10px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; cursor: pointer; }
 
   .touchpad {
     position: relative; overflow: hidden; height: 225px;
-    background: radial-gradient(circle at center, #080d17 0%, #020408 100%);
-    border: 1px solid #1e293b; border-radius: 16px;
+    background: radial-gradient(circle at center, #081227 0%, #02050d 100%);
+    border: 1px solid var(--border); border-radius: 18px;
     display: flex; align-items: center; justify-content: center;
-    color: #475569; font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px;
+    color: #475569; font-size: 10.5px; font-weight: 700; letter-spacing: 0.9px;
     touch-action: none; user-select: none; margin-bottom: 10px;
     box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.85);
   }
   .touch-orb {
     position: absolute; width: 74px; height: 74px; margin-left: -37px; margin-top: -37px;
     border-radius: 50%; pointer-events: none; opacity: 0; transform: scale(0.6);
-    background: radial-gradient(circle, rgba(255,255,255,0.45) 0%, rgba(0,245,212,0.30) 42%, rgba(0,245,212,0.0) 72%);
-    box-shadow: 0 0 22px rgba(0, 245, 212, 0.35);
+    background: radial-gradient(circle, rgba(255,255,255,0.45) 0%, rgba(0,163,255,0.34) 42%, rgba(0,163,255,0.0) 72%);
+    box-shadow: 0 0 22px rgba(0, 163, 255, 0.40);
     transition: opacity 0.10s ease, transform 0.10s ease;
   }
   .touch-orb.active { opacity: 1; transform: scale(1.0); }
@@ -90,108 +216,118 @@
 
   .kbd-grid { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
   .kbd-row { display: flex; gap: 4px; justify-content: center; }
-  .kbd-key { flex: 1; padding: 10px 2px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #111c33; color: #e2e8f0; border: 1px solid #1e293b; min-width: 0; }
-  .kbd-key.wide { flex: 1.7; color: var(--accent); border-color: #00f5d444; }
+  .kbd-key {
+    flex: 1; padding: 10px 2px; border-radius: 9px; font-size: 13px; font-weight: 700;
+    background: #0f1d3a; color: #e2e8f0; border: 1px solid rgba(96,165,250,0.22); min-width: 0; cursor: pointer;
+  }
+  .kbd-key:active { background: var(--accent); color: #04101f; }
+  .kbd-key.wide { flex: 1.7; color: #7dd3fc; border-color: rgba(56,189,248,0.4); }
   .kbd-key.space { flex: 4; }
-  .locked-box { max-width: 400px; margin: 40px auto; padding: 26px; background: #19090b; border: 1px solid #ef444466; border-radius: 18px; color: #fca5a5; }
+  .locked-box {
+    max-width: 400px; margin: 36px auto; padding: 26px;
+    background: rgba(25, 9, 11, 0.9); border: 1px solid rgba(239,68,68,0.45);
+    border-radius: 22px; color: #fca5a5;
+  }
+  .hint { font-size: 11px; color: #64748b; margin-top: 8px; }
 </style>
 </head>
 <body>
-  <h2>CASTIDO 2.0</h2>
-  <div class="sub">SAFE GUEST REMOTE</div>
-  <div id="statusPill" class="pill">Connecting...</div>
+<div id="toast" class="toast"></div>
+<div class="shell">
+  <div class="brand">
+    <div class="brand-title">CASTIDO 2.0</div>
+    <div class="brand-sub">BY AS-INVENTIONS • GUEST REMOTE</div>
+  </div>
+  <div id="statusPill" class="pill"><span class="dot"></span><span id="statusTxt">Connecting...</span></div>
 
   <div id="lockedView" class="locked-box hidden">
     <h3 style="margin-top:0;color:#f87171;">Guest Session Unavailable</h3>
-    <p id="lockedReason" style="font-size:13px;line-height:1.5;">Guest Mode was turned off or the QR code was refreshed by the TV owner. Please scan the latest QR code on the TV screen.</p>
+    <p id="lockedReason" style="font-size:13px;line-height:1.55;">Guest Mode was turned off or the QR code was refreshed by the TV owner. Please scan the latest QR code on the TV screen.</p>
   </div>
 
   <div id="remoteView" class="hidden">
     <div id="dpadCard" class="card hidden">
-      <div class="title">NAVIGATION</div>
-      <div class="dpad">
-        <div></div><button onclick="gAct('up')">▲</button><div></div>
-        <button onclick="gAct('left')">◀</button><button class="okbtn" onclick="gAct('select')">OK</button><button onclick="gAct('right')">▶</button>
-        <button style="font-size:12px;" onclick="gAct('back')">◀ Back</button><button onclick="gAct('down')">▼</button><button style="font-size:12px;" onclick="gAct('home')">🏠 Home</button>
+      <div class="title">Navigation</div>
+      <div class="dpad-ring">
+        <button class="dpad-btn dp-up" onclick="gAct('up')" aria-label="Up">▲</button>
+        <button class="dpad-btn dp-down" onclick="gAct('down')" aria-label="Down">▼</button>
+        <button class="dpad-btn dp-left" onclick="gAct('left')" aria-label="Left">◀</button>
+        <button class="dpad-btn dp-right" onclick="gAct('right')" aria-label="Right">▶</button>
+        <button class="dp-ok" onclick="gAct('select')">OK</button>
       </div>
-    </div>
-
-    <div id="mapCard" class="card hidden">
-      <div class="card-head">
-        <span class="title" style="margin:0;">TV LAYOUT COLOR MAP (1KB)</span>
-        <button class="swap-btn" onclick="toggleLayoutMap()">🗺 Show / Hide</button>
-      </div>
-      <div id="mapPane" class="hidden">
-        <canvas id="layoutCanvas" width="360" height="202" style="width:100%;height:auto;border-radius:12px;border:1px solid #1e293b;background:#030508;cursor:pointer;"></canvas>
-        <div style="font-size:10.5px;color:#64748b;margin-top:6px;">Tap color shape to focus • Tap selected shape to launch</div>
+      <div class="row">
+        <button class="act" onclick="gAct('back')">↩ Back</button>
+        <button class="act" onclick="gAct('home')">⌂ Home</button>
       </div>
     </div>
 
     <div id="volCard" class="card hidden">
-      <div class="title">TV AUDIO</div>
+      <div class="title">TV Audio</div>
       <div class="row">
-        <button onclick="gAct('vol_down')">🔉 Vol -</button>
-        <button onclick="gAct('vol_mute')">🔇 Mute</button>
-        <button onclick="gAct('vol_up')">🔊 Vol +</button>
+        <button class="act" onclick="gAct('vol_down')">🔉 Vol −</button>
+        <button class="act" onclick="gAct('vol_mute')">🔇 Mute</button>
+        <button class="act" onclick="gAct('vol_up')">🔊 Vol +</button>
       </div>
     </div>
 
     <div id="themesCard" class="card hidden">
-      <div class="title">THEMES</div>
-      <div id="themeList" class="row">Loading...</div>
+      <div class="title">Switch Theme</div>
+      <div id="themeList" class="theme-grid">Loading...</div>
     </div>
 
     <div id="wpCard" class="card hidden">
-      <div class="title">SUGGEST WALLPAPER URL</div>
-      <input id="wpInput" placeholder="https://... image link">
-      <button style="width:100%" onclick="gWallpaper()">Apply Wallpaper</button>
+      <div class="title">Wallpaper URL</div>
+      <input id="wpInput" type="url" placeholder="https://... direct image link">
+      <button class="primary" onclick="gWallpaper()">Apply Wallpaper</button>
+      <div class="hint">Applies instantly on custom themes. Default UI wallpaper stays locked.</div>
+    </div>
+  </div>
+</div>
+
+<div id="dockBar" class="dock-bar hidden">
+  <div class="drawer-pill"></div>
+  <div class="dock-btns">
+    <button id="dockTpBtn" class="dock-btn hidden" onclick="openInputDrawer('touchpad')">🖱 Touchpad</button>
+    <button id="dockKbBtn" class="dock-btn hidden" onclick="openInputDrawer('keyboard')">⌨ Keyboard</button>
+  </div>
+</div>
+
+<div id="drawerBackdrop" class="drawer-backdrop" onclick="closeInputDrawer()"></div>
+<div id="inputDrawer" class="input-drawer">
+  <div id="drawerHandle" class="drawer-handle"><div class="drawer-pill"></div></div>
+  <div class="drawer-head">
+    <div class="mode-tabs">
+      <button id="tabTpBtn" class="mode-tab hidden" onclick="setDrawerMode('touchpad')">🖱 Touchpad</button>
+      <button id="tabKbBtn" class="mode-tab hidden" onclick="setDrawerMode('keyboard')">⌨ Keyboard</button>
+    </div>
+    <button class="close-btn" onclick="closeInputDrawer()">▼ Hide</button>
+  </div>
+
+  <div id="tpPane" class="hidden">
+    <div id="touchArea" class="touchpad">
+      <div id="touchOrb" class="touch-orb"></div>
+      <span>SLIDE: MOVE • TAP: CLICK • 2× TAP: DBL • HOLD: RIGHT</span>
+    </div>
+    <div class="row">
+      <button class="act" onclick="gMouse({kind:'click',button:1})">Left</button>
+      <button class="act" onclick="gMouse({kind:'click',button:1,double:true})">2× Click</button>
+      <button class="act" onclick="gMouse({kind:'click',button:3})">Right</button>
+      <button class="act" onclick="gMouse({kind:'scroll',dir:'up'})">▲</button>
+      <button class="act" onclick="gMouse({kind:'scroll',dir:'down'})">▼</button>
     </div>
   </div>
 
-  <div id="dockBar" class="dock-bar hidden">
-    <div class="drawer-pill"></div>
-    <div class="dock-btns">
-      <button id="dockTpBtn" class="dock-btn hidden" onclick="openInputDrawer('touchpad')">🖱 Touchpad</button>
-      <button id="dockKbBtn" class="dock-btn hidden" onclick="openInputDrawer('keyboard')">⌨ Keyboard</button>
+  <div id="kbPane" class="hidden">
+    <input id="kbInput" placeholder="Type text to search or send to app..." oninput="gKey('text', this.value)">
+    <div class="row" style="margin-bottom:6px;">
+      <button class="act" onclick="kbBackspace()">⌫ Back</button>
+      <button class="act" onclick="gKey('enter', '')">↵ Enter</button>
+      <button class="act" onclick="kbSendExternal()">Send</button>
+      <button class="act" onclick="kbClear()">✕ Clear</button>
     </div>
+    <div id="softKbd" class="kbd-grid"></div>
   </div>
-
-  <div id="drawerBackdrop" class="drawer-backdrop" onclick="closeInputDrawer()"></div>
-  <div id="inputDrawer" class="input-drawer">
-    <div id="drawerHandle" class="drawer-handle"><div class="drawer-pill"></div></div>
-    <div class="drawer-head">
-      <div class="mode-tabs">
-        <button id="tabTpBtn" class="mode-tab hidden" onclick="setDrawerMode('touchpad')">🖱 Touchpad</button>
-        <button id="tabKbBtn" class="mode-tab hidden" onclick="setDrawerMode('keyboard')">⌨ Keyboard</button>
-      </div>
-      <button class="close-btn" onclick="closeInputDrawer()">▼ Hide</button>
-    </div>
-
-    <div id="tpPane" class="hidden">
-      <div id="touchArea" class="touchpad">
-        <div id="touchOrb" class="touch-orb"></div>
-        <span>SLIDE: MOVE • TAP: CLICK • 2x TAP: DBL • HOLD: RIGHT-CLICK</span>
-      </div>
-      <div class="row">
-        <button onclick="gMouse({kind:'click',button:1})">Left</button>
-        <button onclick="gMouse({kind:'click',button:1,double:true})">2x Click</button>
-        <button onclick="gMouse({kind:'click',button:3})">Right Click</button>
-        <button onclick="gMouse({kind:'scroll',dir:'up'})">▲</button>
-        <button onclick="gMouse({kind:'scroll',dir:'down'})">▼</button>
-      </div>
-    </div>
-
-    <div id="kbPane" class="hidden">
-      <input id="kbInput" placeholder="Type text to search or send to app..." oninput="gKey('text', this.value)">
-      <div class="row" style="margin-bottom:6px;">
-        <button onclick="kbBackspace()">⌫ Back</button>
-        <button onclick="gKey('enter', '')">↵ Enter</button>
-        <button onclick="kbSendExternal()">Send to App</button>
-        <button onclick="kbClear()">✕ Clear</button>
-      </div>
-      <div id="softKbd" class="kbd-grid"></div>
-    </div>
-  </div>
+</div>
 
 <script>
 const params = new URLSearchParams(window.location.search);
@@ -206,9 +342,22 @@ if (token) {
 let perms = { allowTouchpad: false, allowKeyboard: false };
 let drawerMode = 'keyboard';
 let mouseWs = null;
+let toastTimer = null;
 
+function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms || 12); } catch (_) {} }
+function showToast(msg, kind) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (kind ? ' ' + kind : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = 'toast'; }, 2400);
+}
 function hdrs() {
   return { 'Content-Type': 'application/json', 'X-Castido-Guest-Token': token };
+}
+function setStatus(cls, text) {
+  document.getElementById('statusPill').className = 'pill ' + cls;
+  document.getElementById('statusTxt').textContent = text;
 }
 
 function ensureMouseWs() {
@@ -231,40 +380,34 @@ function setDrawerMode(mode) {
   document.getElementById('tabKbBtn').classList.toggle('active', mode === 'keyboard');
   if (mode === 'touchpad') ensureMouseWs();
 }
-
 function openInputDrawer(mode) {
+  buzz(10);
   setDrawerMode(mode || drawerMode);
   document.getElementById('inputDrawer').classList.add('open');
   document.getElementById('drawerBackdrop').classList.add('open');
 }
-
 function closeInputDrawer() {
   document.getElementById('inputDrawer').classList.remove('open');
   document.getElementById('drawerBackdrop').classList.remove('open');
 }
 
 async function syncStatus() {
-  const pill = document.getElementById('statusPill');
   const locked = document.getElementById('lockedView');
   const remote = document.getElementById('remoteView');
   const dock = document.getElementById('dockBar');
-
   if (!token) {
-    pill.className = 'pill err';
-    pill.textContent = 'No Guest Token';
+    setStatus('err', 'No Guest Token');
     locked.classList.remove('hidden');
     remote.classList.add('hidden');
     dock.classList.add('hidden');
     closeInputDrawer();
     return;
   }
-
   try {
     const r = await fetch('/api/guest/status?token=' + encodeURIComponent(token));
     const d = await r.json();
     if (!r.ok || !d.ok) {
-      pill.className = 'pill err';
-      pill.textContent = 'Session Ended';
+      setStatus('err', 'Session Ended');
       document.getElementById('lockedReason').textContent = d.error || 'Guest session closed by TV owner.';
       locked.classList.remove('hidden');
       remote.classList.add('hidden');
@@ -272,9 +415,8 @@ async function syncStatus() {
       closeInputDrawer();
       return;
     }
-
-    pill.className = 'pill ok';
-    pill.textContent = 'Connected • ' + (d.themeName || 'Castido TV');
+    const activeName = d.themeName || 'Castido TV';
+    setStatus('ok', activeName);
     locked.classList.add('hidden');
     remote.classList.remove('hidden');
 
@@ -296,7 +438,6 @@ async function syncStatus() {
     }
 
     document.getElementById('dpadCard').classList.toggle('hidden', !p.allowDpad);
-    document.getElementById('mapCard').classList.toggle('hidden', !p.allowDpad);
     document.getElementById('volCard').classList.toggle('hidden', !p.allowVolume);
     document.getElementById('themesCard').classList.toggle('hidden', !p.allowThemes);
     document.getElementById('wpCard').classList.toggle('hidden', !p.allowWallpaper);
@@ -306,18 +447,29 @@ async function syncStatus() {
       box.innerHTML = '';
       d.themes.forEach(t => {
         const b = document.createElement('button');
+        b.className = 'act' + (t.name === activeName ? ' active-theme' : '');
         b.textContent = t.name;
-        b.onclick = () => fetch('/api/guest/preset', { method: 'POST', headers: hdrs(), body: JSON.stringify({ id: t.id }) });
+        b.onclick = async () => {
+          buzz(12);
+          const tr = await fetch('/api/guest/preset', { method: 'POST', headers: hdrs(), body: JSON.stringify({ id: t.id }) });
+          const td = await tr.json().catch(() => ({}));
+          if (tr.ok && td.ok) {
+            showToast('Theme: ' + t.name, 'ok');
+            setTimeout(syncStatus, 350);
+          } else {
+            showToast(td.error || 'Could not switch theme', 'err');
+          }
+        };
         box.appendChild(b);
       });
     }
   } catch (e) {
-    pill.className = 'pill err';
-    pill.textContent = 'TV Offline / ' + (e.message || 'Error');
+    setStatus('err', 'TV Offline');
   }
 }
 
 async function gAct(a) {
+  buzz(10);
   const r = await fetch('/api/guest/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: a }) });
   if (r.status === 403) syncStatus();
 }
@@ -326,10 +478,8 @@ async function gMouse(payload) {
   const r = await fetch('/api/guest/mouse', { method: 'POST', headers: hdrs(), body: JSON.stringify(payload) });
   if (r.status === 403) {
     const d = await r.json().catch(() => ({}));
-    const pill = document.getElementById('statusPill');
-    pill.className = 'pill err';
-    pill.textContent = d.error || 'Permission Denied!';
-    setTimeout(syncStatus, 1800);
+    showToast(d.error || 'Permission Denied!', 'err');
+    setTimeout(syncStatus, 1200);
   }
 }
 
@@ -337,10 +487,8 @@ async function gKey(kind, val) {
   const r = await fetch('/api/guest/keyboard', { method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: kind, value: val }) });
   if (r.status === 403) {
     const d = await r.json().catch(() => ({}));
-    const pill = document.getElementById('statusPill');
-    pill.className = 'pill err';
-    pill.textContent = d.error || 'Blocked!';
-    setTimeout(syncStatus, 1800);
+    showToast(d.error || 'Blocked!', 'err');
+    setTimeout(syncStatus, 1200);
   }
 }
 
@@ -353,17 +501,14 @@ function kbBackspace() {
     gKey('backspace', '');
   }
 }
-
 function kbSendExternal() {
   const el = document.getElementById('kbInput');
-  if (el.value) gKey('send', el.value);
+  if (el.value) { buzz(10); gKey('send', el.value); }
 }
-
 function kbClear() {
   document.getElementById('kbInput').value = '';
   gKey('clear', '');
 }
-
 function kbPressChar(ch) {
   const el = document.getElementById('kbInput');
   el.value += ch;
@@ -386,26 +531,11 @@ function kbPressChar(ch) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'kbd-key';
-      if (k === 'SPACE') {
-        btn.classList.add('space');
-        btn.textContent = 'Space';
-        btn.onclick = () => kbPressChar(' ');
-      } else if (k === 'SEND') {
-        btn.classList.add('wide');
-        btn.textContent = 'Send';
-        btn.onclick = kbSendExternal;
-      } else if (k === '⌫') {
-        btn.classList.add('wide');
-        btn.textContent = '⌫';
-        btn.onclick = kbBackspace;
-      } else if (k === '↵') {
-        btn.classList.add('wide');
-        btn.textContent = '↵';
-        btn.onclick = () => gKey('enter', '');
-      } else {
-        btn.textContent = k;
-        btn.onclick = () => kbPressChar(k);
-      }
+      if (k === 'SPACE') { btn.classList.add('space'); btn.textContent = 'Space'; btn.onclick = () => kbPressChar(' '); }
+      else if (k === 'SEND') { btn.classList.add('wide'); btn.textContent = 'Send'; btn.onclick = kbSendExternal; }
+      else if (k === '⌫') { btn.classList.add('wide'); btn.textContent = '⌫'; btn.onclick = kbBackspace; }
+      else if (k === '↵') { btn.classList.add('wide'); btn.textContent = '↵'; btn.onclick = () => gKey('enter', ''); }
+      else { btn.textContent = k; btn.onclick = () => kbPressChar(k); }
       rowEl.appendChild(btn);
     });
     box.appendChild(rowEl);
@@ -445,9 +575,7 @@ function kbPressChar(ch) {
   const area = document.getElementById('touchArea');
   const orb = document.getElementById('touchOrb');
   if (!area || !orb) return;
-
-  let lastX = null, lastY = null;
-  let pendingX = 0, pendingY = 0;
+  let lastX = null, lastY = null, pendingX = 0, pendingY = 0;
   let sendingMove = false, rafScheduled = false;
   let moved = false, longPressed = false, lastTapAt = 0;
   let holdTimer = null, singleTapTimer = null;
@@ -455,84 +583,52 @@ function kbPressChar(ch) {
   function scheduleFlush() {
     if (rafScheduled) return;
     rafScheduled = true;
-    requestAnimationFrame(() => {
-      rafScheduled = false;
-      flushMoveQueue();
-    });
+    requestAnimationFrame(() => { rafScheduled = false; flushMoveQueue(); });
   }
-
   function flushMoveQueue() {
-    const sx = Math.trunc(pendingX);
-    const sy = Math.trunc(pendingY);
+    const sx = Math.trunc(pendingX), sy = Math.trunc(pendingY);
     if (sx === 0 && sy === 0) return;
-
     if (mouseWs && mouseWs.readyState === WebSocket.OPEN) {
-      pendingX -= sx;
-      pendingY -= sy;
+      pendingX -= sx; pendingY -= sy;
       mouseWs.send('m:' + sx + ',' + sy);
       return;
     }
-
     if (sendingMove) return;
-    pendingX -= sx;
-    pendingY -= sy;
+    pendingX -= sx; pendingY -= sy;
     sendingMove = true;
     fetch('/api/guest/mouse', {
-      method: 'POST',
-      headers: hdrs(),
-      body: JSON.stringify({ kind: 'move', dx: sx, dy: sy }),
+      method: 'POST', headers: hdrs(), body: JSON.stringify({ kind: 'move', dx: sx, dy: sy }),
     }).catch(() => {}).finally(() => {
       sendingMove = false;
-      if (Math.abs(pendingX) >= 1 || Math.abs(pendingY) >= 1) {
-        scheduleFlush();
-      }
+      if (Math.abs(pendingX) >= 1 || Math.abs(pendingY) >= 1) scheduleFlush();
     });
   }
-
-  function placeOrb(clientX, clientY) {
+  function placeOrb(cx, cy) {
     const rect = area.getBoundingClientRect();
-    orb.style.left = (clientX - rect.left) + 'px';
-    orb.style.top = (clientY - rect.top) + 'px';
+    orb.style.left = (cx - rect.left) + 'px';
+    orb.style.top = (cy - rect.top) + 'px';
   }
-
-  function startPointer(clientX, clientY) {
+  function startPointer(cx, cy) {
     ensureMouseWs();
-    lastX = clientX;
-    lastY = clientY;
-    pendingX = 0; pendingY = 0;
-    moved = false;
-    longPressed = false;
-    placeOrb(clientX, clientY);
-    orb.classList.remove('rclick');
-    orb.classList.add('active');
+    lastX = cx; lastY = cy; pendingX = 0; pendingY = 0; moved = false; longPressed = false;
+    placeOrb(cx, cy);
+    orb.classList.remove('rclick'); orb.classList.add('active');
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => {
-      if (!moved) {
-        longPressed = true;
-        orb.classList.add('rclick');
-        gMouse({ kind: 'click', button: 3 });
-      }
+      if (!moved) { longPressed = true; orb.classList.add('rclick'); buzz(20); gMouse({ kind: 'click', button: 3 }); }
     }, 480);
   }
-
-  function movePointer(clientX, clientY) {
+  function movePointer(cx, cy) {
     if (lastX === null) return;
-    placeOrb(clientX, clientY);
-    const dx = clientX - lastX;
-    const dy = clientY - lastY;
-    lastX = clientX;
-    lastY = clientY;
+    placeOrb(cx, cy);
+    const dx = cx - lastX, dy = cy - lastY;
+    lastX = cx; lastY = cy;
     const dist = Math.hypot(dx, dy);
-    if (dist > 1.2) {
-      moved = true;
-      clearTimeout(holdTimer);
-    }
+    if (dist > 1.2) { moved = true; clearTimeout(holdTimer); }
     const gain = dist > 16 ? 4.8 : (dist > 6 ? 3.4 : 2.4);
-    pendingX += dx * gain;
-    pendingY += dy * gain;
+    pendingX += dx * gain; pendingY += dy * gain;
     scheduleFlush();
   }
-
   function endPointer() {
     clearTimeout(holdTimer);
     orb.classList.remove('active', 'rclick');
@@ -541,159 +637,48 @@ function kbPressChar(ch) {
     if (!moved && !longPressed) {
       const now = Date.now();
       if (now - lastTapAt < 270) {
-        clearTimeout(singleTapTimer);
-        lastTapAt = 0;
+        clearTimeout(singleTapTimer); lastTapAt = 0; buzz(14);
         gMouse({ kind: 'click', button: 1, double: true });
       } else {
         lastTapAt = now;
-        singleTapTimer = setTimeout(() => {
-          gMouse({ kind: 'click', button: 1 });
-        }, 230);
+        singleTapTimer = setTimeout(() => { gMouse({ kind: 'click', button: 1 }); }, 230);
       }
     }
   }
-
-  area.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) return;
-    startPointer(e.touches[0].clientX, e.touches[0].clientY);
-  }, { passive: true });
-  area.addEventListener('touchmove', (e) => {
-    if (e.touches.length !== 1 || lastX === null) return;
-    e.preventDefault();
-    movePointer(e.touches[0].clientX, e.touches[0].clientY);
-  }, { passive: false });
+  area.addEventListener('touchstart', (e) => { if (e.touches.length === 1) startPointer(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  area.addEventListener('touchmove', (e) => { if (e.touches.length === 1 && lastX !== null) { e.preventDefault(); movePointer(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });
   area.addEventListener('touchend', endPointer);
   area.addEventListener('touchcancel', endPointer);
-
   let mouseDown = false;
-  area.addEventListener('mousedown', (e) => {
-    mouseDown = true;
-    startPointer(e.clientX, e.clientY);
-  });
-  window.addEventListener('mousemove', (e) => {
-    if (mouseDown) movePointer(e.clientX, e.clientY);
-  });
-  window.addEventListener('mouseup', () => {
-    if (mouseDown) { mouseDown = false; endPointer(); }
-  });
+  area.addEventListener('mousedown', (e) => { mouseDown = true; startPointer(e.clientX, e.clientY); });
+  window.addEventListener('mousemove', (e) => { if (mouseDown) movePointer(e.clientX, e.clientY); });
+  window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; endPointer(); } });
 })();
 
 async function gWallpaper() {
-  const u = document.getElementById('wpInput').value.trim();
+  const input = document.getElementById('wpInput');
+  const u = input.value.trim();
   if (!u) return;
-  await fetch('/api/guest/wallpaper', { method: 'POST', headers: hdrs(), body: JSON.stringify({ url: u }) });
-  document.getElementById('wpInput').value = '';
-}
-
-// Phone Screen Unlock & Tab Return Auto-Reconnect Shield
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
-    syncStatus();
-    ensureMouseWs();
-  }
-});
-window.addEventListener('focus', () => {
-  syncStatus();
-  ensureMouseWs();
-});
-window.addEventListener('online', () => {
-  syncStatus();
-  ensureMouseWs();
-});
-
-let mapOpen = false;
-let lastMapData = null;
-
-function toggleLayoutMap() {
-  mapOpen = !mapOpen;
-  document.getElementById('mapPane').classList.toggle('hidden', !mapOpen);
-  if (mapOpen) refreshLayoutMap();
-}
-
-async function refreshLayoutMap() {
-  if (!mapOpen || !token) return;
+  buzz(12);
+  showToast('Applying wallpaper...', '');
   try {
-    const r = await fetch('/api/guest/layout_map?token=' + encodeURIComponent(token));
-    const d = await r.json();
-    if (!d.ok) return;
-    lastMapData = d;
-    const cv = document.getElementById('layoutCanvas');
-    const ctx = cv.getContext('2d');
-    ctx.fillStyle = d.bgColor || '#030508';
-    ctx.fillRect(0, 0, cv.width, cv.height);
-
-    (d.items || []).forEach(it => {
-      const cx = it.x * cv.width;
-      const cy = it.y * cv.height;
-      const w = it.w ? Math.max(20, it.w * cv.width) : Math.max(18, (it.size || 0.05) * cv.width);
-      const h = it.h ? Math.max(14, it.h * cv.height) : w;
-      ctx.save();
-      ctx.fillStyle = (it.color || '#00F5D4') + (d.source === 'external_tool' ? '55' : 'DD');
-      ctx.strokeStyle = it.selected ? '#FFFFFF' : (it.color || 'rgba(255,255,255,0.35)');
-      ctx.lineWidth = it.selected ? 3 : 1.2;
-      ctx.beginPath();
-      if (it.shape === 'circle' && !it.w) {
-        ctx.arc(cx, cy, w / 2, 0, Math.PI * 2);
-      } else {
-        const r = 5;
-        const x0 = cx - w / 2, y0 = cy - h / 2;
-        ctx.roundRect ? ctx.roundRect(x0, y0, w, h, r) : ctx.rect(x0, y0, w, h);
-      }
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 9px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText((it.name || '').slice(0, 14), cx, d.source === 'external_tool' ? (cy + 3) : (cy + h / 2 + 11));
-      ctx.restore();
-    });
-  } catch (_) {}
+    const r = await fetch('/api/guest/wallpaper', { method: 'POST', headers: hdrs(), body: JSON.stringify({ url: u }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.ok) {
+      input.value = '';
+      showToast('Wallpaper Applied Instantly!', 'ok');
+    } else {
+      showToast(d.error || 'Wallpaper update blocked', 'err');
+    }
+  } catch (_) {
+    showToast('Network error applying wallpaper', 'err');
+  }
 }
 
-document.getElementById('layoutCanvas').addEventListener('click', async (e) => {
-  if (!lastMapData || !Array.isArray(lastMapData.items)) return;
-  const cv = e.target;
-  const rect = cv.getBoundingClientRect();
-  const rx = (e.clientX - rect.left) / rect.width;
-  const ry = (e.clientY - rect.top) / rect.height;
-  let hit = null, bestDist = 999;
-  lastMapData.items.forEach(it => {
-    const hw = it.w ? Math.max(0.05, it.w / 2) : Math.max(0.07, (it.size || 0.05) * 0.8);
-    const hh = it.h ? Math.max(0.05, it.h / 2) : Math.max(0.07, (it.size || 0.05) * 0.8);
-    const inBox = Math.abs(rx - it.x) <= hw && Math.abs(ry - it.y) <= hh;
-    const dist = Math.hypot(rx - it.x, ry - it.y);
-    if ((inBox || dist < 0.07) && dist < bestDist) {
-      bestDist = dist;
-      hit = it;
-    }
-  });
-  if (hit) {
-    const payload = lastMapData.source === 'external_tool'
-      ? { rx: hit.x, ry: hit.y }
-      : (hit.kind === 'overlay'
-          ? { overlayIndex: hit.overlayIndex }
-          : { index: hit.index, launch: !!hit.selected });
-    const r = await fetch('/api/guest/tap_map', {
-      method: 'POST',
-      headers: hdrs(),
-      body: JSON.stringify(payload),
-    });
-    if (r.status === 403) {
-      const d = await r.json().catch(() => ({}));
-      const pill = document.getElementById('statusPill');
-      pill.className = 'pill err';
-      pill.textContent = d.error || 'Permission Denied!';
-      setTimeout(syncStatus, 1800);
-    } else {
-      if (hit.kind === 'input' && perms.allowKeyboard) {
-        openInputDrawer('keyboard');
-      }
-      refreshLayoutMap();
-    }
-  }
-});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncStatus(); ensureMouseWs(); } });
+window.addEventListener('focus', () => { syncStatus(); ensureMouseWs(); });
+window.addEventListener('online', () => { syncStatus(); ensureMouseWs(); });
 
-setInterval(refreshLayoutMap, 1400);
 syncStatus();
 setInterval(syncStatus, 5000);
 </script>

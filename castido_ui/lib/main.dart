@@ -149,8 +149,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   Timer? _navBarHideTimer;
   bool _showRecentWindows = false;
   List<Map<String, String>> _recentWindows = [];
-  Map<String, dynamic>? _externalLayoutMap;
-  DateTime _externalLayoutSyncedAt = DateTime.fromMillisecondsSinceEpoch(0);
   final CastidoFastPointer _fastPointer = CastidoFastPointer();
   static const String _defaultFixedWallpaperAsset = 'assets/images/wallpaper.png';
   static const String _defaultFixedWallpaperSha256 =
@@ -165,6 +163,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   double _wallpaperAlignX = 0.0;
   double _wallpaperAlignY = 0.0;
   double _wallpaperZoom = 1.0;
+  int _wallpaperCacheVersion = 0;
 
   // Native Canvas Overlays & Apps
   List<Map<String, dynamic>> _overlays = [];
@@ -268,8 +267,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           return;
         }
         final wpPath = resolveCastidoPath('cached_wallpaper.jpg');
-        await File(wpPath).writeAsBytes(bytes);
-        setState(() => _manualWallpaperPath = wpPath);
+        final wpFile = File(wpPath);
+        await wpFile.writeAsBytes(bytes, flush: true);
+        await FileImage(wpFile).evict();
+        setState(() {
+          _manualWallpaperPath = wpPath;
+          _wallpaperCacheVersion++;
+        });
         await _saveWallpaperConfig();
         _notify("Wallpaper Uploaded & Saved Offline!");
       },
@@ -289,8 +293,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           _fastPointer.moveRelative(dx, dy);
         }
       },
-      getLayoutMap: _buildLayoutMapJson,
-      onTapMapItem: _handleTapMapItem,
       onToolBus: _handleToolBusChannel,
       getStyledAppIconBytes: _getStyledAppIconBytes,
       onExecuteBatch: _executeActionBatch,
@@ -352,9 +354,17 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       final response = await request.close();
       if (response.statusCode == 200) {
         final bytes = await response.fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
+        if (bytes.isEmpty) return;
         final wpPath = resolveCastidoPath('cached_wallpaper.jpg');
-        await File(wpPath).writeAsBytes(bytes);
-        if (mounted) setState(() => _bgImageUrl = wpPath);
+        final wpFile = File(wpPath);
+        await wpFile.writeAsBytes(bytes, flush: true);
+        await FileImage(wpFile).evict();
+        if (mounted) {
+          setState(() {
+            _bgImageUrl = wpPath;
+            _wallpaperCacheVersion++;
+          });
+        }
       }
     } catch (_) {}
   }
@@ -367,11 +377,20 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     if (input.startsWith('http')) {
       _notify("Downloading Wallpaper...");
       await _autoCacheOfflineWallpaper(input);
-      setState(() => _manualWallpaperPath = resolveCastidoPath('cached_wallpaper.jpg'));
+      final wpPath = resolveCastidoPath('cached_wallpaper.jpg');
+      await FileImage(File(wpPath)).evict();
+      setState(() {
+        _manualWallpaperPath = wpPath;
+        _wallpaperCacheVersion++;
+      });
       await _saveWallpaperConfig();
       _notify("Wallpaper Saved Offline!");
     } else if (File(input).existsSync()) {
-      setState(() => _manualWallpaperPath = input);
+      await FileImage(File(input)).evict();
+      setState(() {
+        _manualWallpaperPath = input;
+        _wallpaperCacheVersion++;
+      });
       await _saveWallpaperConfig();
       _notify("Local Wallpaper Applied!");
     } else {
@@ -1012,10 +1031,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     } else if (File(resolvedImg).existsSync()) {
       imgWidget = Image.file(
         File(resolvedImg),
+        key: ValueKey('wp_${resolvedImg}_$_wallpaperCacheVersion'),
         fit: fit,
         alignment: align,
         width: double.infinity,
         height: double.infinity,
+        gaplessPlayback: true,
         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
       );
     } else {
@@ -1549,25 +1570,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
   Future<Map<String, dynamic>> _handleToolBusChannel(String channel, Map<String, dynamic> payload) async {
     switch (channel) {
-      case 'ui.layout_overlay':
-        final rawItems = payload['items'];
-        if (rawItems is! List) {
-          return {'ok': false, 'error': 'Invalid items list'};
-        }
-        final List<Map<String, dynamic>> cleanItems = [];
-        for (final it in rawItems.take(32)) {
-          if (it is Map) {
-            cleanItems.add(Map<String, dynamic>.from(it));
-          }
-        }
-        _externalLayoutMap = {
-          'source': (payload['source'] ?? 'external_tool').toString(),
-          'title': (payload['title'] ?? 'External App').toString(),
-          'items': cleanItems,
-        };
-        _externalLayoutSyncedAt = DateTime.now();
-        return {'ok': true, 'count': cleanItems.length};
-
       case 'input.batch':
         final segs = (payload['segments'] is List) ? payload['segments'] as List : <dynamic>[];
         // Tool Bus automation always passes through the strict Guest Segment Execution Gate
@@ -1593,145 +1595,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       default:
         return {'ok': false, 'error': 'Unknown Tool Bus channel: $channel'};
     }
-  }
-
-  Map<String, dynamic> _buildLayoutMapJson() {
-    final sz = _lastScreenSize;
-    if (_externalLayoutMap != null &&
-        DateTime.now().difference(_externalLayoutSyncedAt).inMilliseconds < 3000 &&
-        !_showDebugConsole) {
-      return {
-        'ok': true,
-        'source': 'external_tool',
-        'width': sz.width.round(),
-        'height': sz.height.round(),
-        'bgColor': '#050811',
-        'accentColor': _colorHex(_accentColor),
-        'items': _externalLayoutMap!['items'] ?? [],
-      };
-    }
-
-    final List<Map<String, dynamic>> items = [];
-    for (int i = 0; i < _apps.length; i++) {
-      final pos = _computeItemPosition(i, sz);
-      final isSel = i == _selectedIndex;
-      final itemSize = 58.0 * (isSel ? _focusedScale : _unfocusedScale);
-      items.add({
-        'kind': 'app',
-        'index': i,
-        'name': (_apps[i]['name'] ?? 'App').toString(),
-        'x': double.parse((pos.dx / sz.width).toStringAsFixed(4)),
-        'y': double.parse((pos.dy / sz.height).toStringAsFixed(4)),
-        'size': double.parse((itemSize / sz.width).toStringAsFixed(4)),
-        'shape': _cardShape,
-        'color': _colorHex(_apps[i]['color'] as Color),
-        'selected': isSel,
-      });
-    }
-
-    // Include safe interactive Theme Overlays (Search bars, Buttons, Cards)
-    for (int j = 0; j < _overlays.length; j++) {
-      final ov = _overlays[j];
-      final String? sp = ov['showIfPref']?.toString();
-      if (sp != null && sp.isNotEmpty && _userPrefs[sp] != true) continue;
-      final String? snp = ov['showIfNotPref']?.toString();
-      if (snp != null && snp.isNotEmpty && _userPrefs[snp] == true) continue;
-      final type = (ov['type'] ?? 'text').toString();
-      if (type == 'divider' || type == 'line') continue;
-      final act = (ov['action'] ?? '').toString().toLowerCase();
-      if (const {'debug', 'reload', 'reboot', 'power_off'}.contains(act)) continue;
-      final hasAct = ov['action'] != null || ov['command'] != null || ov['cmd'] != null;
-      final label = (ov['text'] ?? ov['label'] ?? ov['icon'] ?? type).toString();
-      if (!hasAct && type != 'icon' && type != 'icon_button' && !label.toLowerCase().contains('search')) continue;
-
-      final pos = ov['position'] ?? {'x': '50%', 'y': '50%'};
-      final px = _parseCoordinate(pos['x'], sz.width);
-      final py = _parseCoordinate(pos['y'], sz.height);
-      final col = _parseColor(ov['color'], fallback: _accentColor);
-      items.add({
-        'kind': 'overlay',
-        'overlayIndex': j,
-        'name': label,
-        'x': double.parse((px / sz.width).toStringAsFixed(4)),
-        'y': double.parse((py / sz.height).toStringAsFixed(4)),
-        'size': 0.045,
-        'shape': 'rounded',
-        'color': _colorHex(col),
-        'selected': false,
-      });
-    }
-
-    return {
-      'ok': true,
-      'source': 'castido_home',
-      'width': sz.width.round(),
-      'height': sz.height.round(),
-      'mode': _engineMode,
-      'selectedIndex': _selectedIndex,
-      'bgColor': _colorHex(_bgColor),
-      'accentColor': _colorHex(_accentColor),
-      'items': items,
-    };
-  }
-
-  Future<bool> _handleTapMapItem(Map<String, dynamic> data, bool asGuest) async {
-    // 1. External Tool normalized coordinate tap (rx, ry inside verified safe media window)
-    if (data['rx'] is num && data['ry'] is num) {
-      final winInfo = await CastidoIsolationManager.classifyActiveX11WindowWithId();
-      if (winInfo['status'] != 'media' || winInfo['winId'] == null) {
-        _triggerPermissionDenied('Coordinate Tap Locked Outside Media Window');
-        return false;
-      }
-      final rx = (data['rx'] as num).toDouble().clamp(0.0, 1.0);
-      final ry = (data['ry'] as num).toDouble().clamp(0.0, 1.0);
-      final absX = (rx * _lastScreenSize.width).round();
-      final absY = (ry * _lastScreenSize.height).round();
-      await Process.run('xdotool', ['mousemove', '--sync', '$absX', '$absY', 'click', '--window', winInfo['winId']!, '1']);
-      return true;
-    }
-
-    // 2. Theme Overlay Button / Search Bar tap
-    if (data['overlayIndex'] is num) {
-      final ovIdx = (data['overlayIndex'] as num).toInt();
-      if (ovIdx < 0 || ovIdx >= _overlays.length) return false;
-      final ov = _overlays[ovIdx];
-      final act = (ov['action'] ?? '').toString().toLowerCase();
-      final cmdStr = (ov['command'] ?? ov['cmd'] ?? '').toString();
-      if (asGuest) {
-        if (const {'debug', 'reload', 'reboot', 'power_off'}.contains(act) ||
-            (cmdStr.isNotEmpty && !CastidoIsolationManager.isCommandAllowedForGuest(cmdStr))) {
-          _triggerPermissionDenied('Restricted Admin Overlay in Guest Mode');
-          return false;
-        }
-        if (act == 'batch') {
-          _handleOverlayAction({'action': 'batch', 'segments': ov['segments'] ?? cmdStr}, asGuest: true);
-          return true;
-        }
-        if (act == 'launch_cmd' && cmdStr.isNotEmpty) {
-          _safeRunShell(cmdStr, pauseMedia: true, asGuest: true);
-          return true;
-        }
-      }
-      _handleOverlayAction(ov, asGuest: asGuest);
-      return true;
-    }
-
-    // 3. Home App Deck tap
-    final index = (data['index'] as num?)?.toInt() ?? -1;
-    final launch = data['launch'] == true;
-    if (index < 0 || index >= _apps.length) return false;
-    if (mounted) {
-      setState(() => _selectedIndex = index);
-    }
-    if (launch) {
-      final cmd = (_apps[index]['cmd'] ?? '').toString();
-      if (asGuest && cmd.isNotEmpty && !CastidoIsolationManager.isCommandAllowedForGuest(cmd)) {
-        _triggerPermissionDenied('Restricted App in Guest Mode');
-        return false;
-      }
-      _launchApp(_apps[index], asGuest: asGuest);
-    }
-    return true;
   }
 
   Future<Map<String, dynamic>> _executeActionBatch(List<dynamic> segments, bool asGuest) async {
