@@ -2,6 +2,23 @@
   "storeName": "Castido 2.0 Official Theme Store",
   "themes": [
     {
+      "id": "bubble_os",
+      "name": "Iridescent Soap Bubble OS",
+      "author": "AS-INVENTIONS",
+      "version": "1.0",
+      "description": "Real shimmering soap bubbles with usage-driven growth, center gravity, Growth Speed, Min/Max Size, 0-100 Distance & Reset button!",
+      "type": "zip",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/store/bundles/bubble_os.zip",
+      "previewUrl": "",
+      "accentColor": "#00F5D4",
+      "tags": [
+        "BUBBLE",
+        "EVAL",
+        "SMART GRAVITY",
+        "ZIP"
+      ]
+    },
+    {
       "id": "dual_video_lab",
       "name": "Dual MP4 Custom Shape Lab",
       "author": "AS-INVENTIONS",
