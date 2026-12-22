@@ -69,6 +69,7 @@ class CastidoDevServer {
   final Map<String, dynamic> Function() getLayoutMap;
   final Future<bool> Function(Map<String, dynamic> data, bool asGuest) onTapMapItem;
   final Future<Map<String, dynamic>> Function(String channel, Map<String, dynamic> payload) onToolBus;
+  final Future<List<int>?> Function(String? name, int? index, double opacity, String tintHex) getStyledAppIconBytes;
   final Future<Map<String, dynamic>> Function(List<dynamic> segments, bool asGuest) onExecuteBatch;
 
   CastidoDevServer({
@@ -90,6 +91,7 @@ class CastidoDevServer {
     required this.getLayoutMap,
     required this.onTapMapItem,
     required this.onToolBus,
+    required this.getStyledAppIconBytes,
     required this.onExecuteBatch,
   });
 
@@ -715,6 +717,24 @@ class CastidoDevServer {
             await profileManager.revokeDevice(devId);
           }
           res.write(jsonEncode({'ok': true}));
+        }
+      } else if (req.method == 'GET' && path == '/api/app_icon') {
+        if (req.connectionInfo?.remoteAddress.isLoopback != true) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write('Loopback only');
+        } else {
+          final qName = req.uri.queryParameters['name'];
+          final qIdx = int.tryParse(req.uri.queryParameters['index'] ?? '');
+          final qOp = (double.tryParse(req.uri.queryParameters['opacity'] ?? '1.0') ?? 1.0).clamp(0.05, 1.0);
+          final qTint = (req.uri.queryParameters['tint'] ?? '').trim();
+          final bytes = await getStyledAppIconBytes(qName, qIdx, qOp, qTint);
+          if (bytes == null || bytes.isEmpty) {
+            res.statusCode = HttpStatus.notFound;
+          } else {
+            res.headers.contentType = ContentType('image', 'png');
+            res.headers.set('Cache-Control', 'private, max-age=3600');
+            res.add(bytes);
+          }
         }
       } else if (req.method == 'GET' && path == '/api/status') {
         res.headers.contentType = ContentType.json;

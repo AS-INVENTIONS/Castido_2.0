@@ -269,6 +269,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       getLayoutMap: _buildLayoutMapJson,
       onTapMapItem: _handleTapMapItem,
       onToolBus: _handleToolBusChannel,
+      getStyledAppIconBytes: _getStyledAppIconBytes,
       onExecuteBatch: _executeActionBatch,
     );
     _devServer.start();
@@ -2315,6 +2316,82 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         ),
       ),
     );
+  }
+
+  final Map<String, List<int>> _styledIconCache = {};
+
+  Future<List<int>?> _getStyledAppIconBytes(String? name, int? index, double opacity, String tintHex) async {
+    String? iconPath;
+    if (index != null && index >= 0 && index < _apps.length) {
+      final p = (_apps[index]['iconPath'] ?? '').toString().trim();
+      if (p.isNotEmpty) iconPath = p;
+    }
+    if ((iconPath == null || iconPath.isEmpty) && name != null && name.isNotEmpty) {
+      final lower = name.toLowerCase();
+      for (final a in _apps) {
+        if ((a['name'] ?? '').toString().toLowerCase() == lower) {
+          final p = (a['iconPath'] ?? '').toString().trim();
+          if (p.isNotEmpty) {
+            iconPath = p;
+            break;
+          }
+        }
+      }
+    }
+    if (iconPath == null || iconPath.isEmpty) return null;
+    final lowerP = iconPath.toLowerCase();
+    final okExt = lowerP.endsWith('.png') ||
+        lowerP.endsWith('.jpg') ||
+        lowerP.endsWith('.jpeg') ||
+        lowerP.endsWith('.webp');
+    if (!okExt) return null;
+    final f = File(iconPath);
+    if (!await f.exists()) return null;
+
+    final clampedOp = opacity.clamp(0.05, 1.0);
+    final cleanTint = tintHex.replaceAll('#', '').trim().toUpperCase();
+    final bool hasTint = RegExp(r'^[0-9A-F]{6}$').hasMatch(cleanTint);
+    if (clampedOp >= 0.99 && !hasTint) {
+      return await f.readAsBytes();
+    }
+
+    final cacheKey = '$iconPath|${(clampedOp * 100).round()}|$cleanTint';
+    final cached = _styledIconCache[cacheKey];
+    if (cached != null) return cached;
+
+    try {
+      final rawBytes = await f.readAsBytes();
+      final codec = await ui.instantiateImageCodec(rawBytes, targetWidth: 160);
+      final frame = await codec.getNextFrame();
+      final srcImg = frame.image;
+      final int w = srcImg.width;
+      final int h = srcImg.height;
+
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      final bounds = Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
+      canvas.saveLayer(bounds, Paint()..color = Color.fromRGBO(255, 255, 255, clampedOp));
+      final drawPaint = Paint()..filterQuality = FilterQuality.high;
+      if (hasTint) {
+        drawPaint.colorFilter = ColorFilter.mode(Color(int.parse('0xFF$cleanTint')), BlendMode.srcIn);
+      }
+      canvas.drawImage(srcImg, Offset.zero, drawPaint);
+      canvas.restore();
+
+      final pic = recorder.endRecording();
+      final outImg = await pic.toImage(w, h);
+      final byteData = await outImg.toByteData(format: ui.ImageByteFormat.png);
+      srcImg.dispose();
+      outImg.dispose();
+      pic.dispose();
+      if (byteData == null) return rawBytes;
+      final outBytes = byteData.buffer.asUint8List();
+      if (_styledIconCache.length > 150) _styledIconCache.clear();
+      _styledIconCache[cacheKey] = outBytes;
+      return outBytes;
+    } catch (_) {
+      return await f.readAsBytes();
+    }
   }
 
   String _autoResolveBrandIcon(String name, String iconHint, String cmd) {
