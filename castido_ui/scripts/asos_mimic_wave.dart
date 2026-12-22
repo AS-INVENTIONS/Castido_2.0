@@ -158,7 +158,8 @@ Widget buildUI(
     } else if (realAppIdx == -1) {
       tileGraphic = Icon(Icons.grid_view_rounded, size: 34, color: Colors.white);
     } else if (appIconPath.isNotEmpty) {
-      final String iconUrl = 'http://127.0.0.1:2026/api/app_icon?index=' + realAppIdx.toString() + '&opacity=1.0';
+      final String safeTag = (appName + '_' + appIcon).replaceAll(' ', '_');
+      final String iconUrl = 'http://127.0.0.1:2026/api/app_icon?index=' + realAppIdx.toString() + '&tag=' + safeTag + '&opacity=1.0';
       tileGraphic = ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: Image(

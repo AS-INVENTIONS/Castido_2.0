@@ -785,8 +785,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         _rotate(-1);
       } else if (dir == 'down' || dir == 'right') {
         _rotate(1);
-      } else if (dir == 'select' && _apps.isNotEmpty) {
-        _launchApp(_apps[_selectedIndex], asGuest: true);
+      } else if (dir == 'select') {
+        if (_engineMode == 'eval') {
+          _launchEvalSelected(asGuest: true);
+        } else if (_apps.isNotEmpty) {
+          _launchApp(_apps[_selectedIndex], asGuest: true);
+        }
       } else if (dir == 'home') {
         _bringCastidoHome();
       } else if (dir == 'back') {
@@ -912,7 +916,41 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     super.dispose();
   }
 
+  List<Map<String, dynamic>> _buildEvalVisibleEntries() {
+    final q = _evalSearchQuery.trim().toLowerCase();
+    final List<Map<String, dynamic>> list = [];
+    if (q.isEmpty || 'apps'.contains(q)) {
+      list.add({'name': 'Apps', 'cmd': '__OPEN_APPS__'});
+    }
+    for (final a in _apps) {
+      final n = (a['name'] ?? '').toString().toLowerCase();
+      if (q.isEmpty || n.contains(q)) {
+        list.add(a);
+      }
+    }
+    if (q.isEmpty) {
+      list.add({'name': 'Add', 'cmd': '__OPEN_APPS__'});
+    }
+    return list;
+  }
+
+  void _launchEvalSelected({bool asGuest = false}) {
+    final entries = _buildEvalVisibleEntries();
+    if (entries.isEmpty) return;
+    final idx = _evalSelectedIndex % entries.length;
+    _launchApp(entries[idx], asGuest: asGuest);
+  }
+
   void _rotate(int delta) {
+    if (_engineMode == 'eval') {
+      final total = _buildEvalVisibleEntries().length;
+      if (total <= 0) return;
+      setState(() {
+        _evalSelectedIndex = (_evalSelectedIndex + delta) % total;
+        if (_evalSelectedIndex < 0) _evalSelectedIndex += total;
+      });
+      return;
+    }
     if (_apps.isEmpty) return;
     setState(() {
       _selectedIndex = (_selectedIndex + delta) % _apps.length;
@@ -1497,6 +1535,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   Future<void> _bringCastidoHome() async {
     if (mounted) {
       setState(() {
+        _showDebugConsole = false;
+        _showEvalSearchBar = false;
         _showRecentWindows = false;
         _showGuestQrPopup = false;
         _showPairingQrPopup = false;
@@ -1525,7 +1565,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       _focusNode.requestFocus();
       return;
     }
-    if (_showDebugConsole && !asGuest) {
+    if (_showEvalSearchBar) {
+      setState(() => _showEvalSearchBar = false);
+      _focusNode.requestFocus();
+      return;
+    }
+    if (_showDebugConsole) {
       setState(() => _showDebugConsole = false);
       _focusNode.requestFocus();
       return;
@@ -2813,9 +2858,13 @@ _requestOpenConsole(tab: 'guest');
                   setState(() => _evalSearchQuery = _evalSearchQuery.substring(0, _evalSearchQuery.length - 1));
                 }
               } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                setState(() => _evalSelectedIndex = (_evalSelectedIndex - 1).clamp(0, 99));
+                _rotate(-1);
               } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                setState(() => _evalSelectedIndex = (_evalSelectedIndex + 1).clamp(0, 99));
+                _rotate(1);
+              } else if (event is KeyDownEvent &&
+                  (event.logicalKey == LogicalKeyboardKey.enter ||
+                      event.logicalKey == LogicalKeyboardKey.select)) {
+                _launchEvalSelected();
               } else if (!isCtrl &&
                   !HardwareKeyboard.instance.isAltPressed &&
                   event.character != null &&
