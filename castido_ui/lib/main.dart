@@ -2400,22 +2400,22 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
     final lower = '$name $cmd'.toLowerCase();
     final List<String> guesses = [];
-    if (lower.contains('chromium') || lower.contains('youtube')) {
-      guesses.addAll(['chromium', 'chromium-browser', 'google-chrome', 'firefox']);
+    if (lower.contains('chromium') || lower.contains('browser') || lower.contains('youtube') || lower.contains('short')) {
+      guesses.addAll(['youtube', 'chromium', 'chromium-browser', 'google-chrome', 'firefox']);
     } else if (lower.contains('firefox')) {
       guesses.add('firefox');
     } else if (lower.contains('vlc')) {
       guesses.add('vlc');
-    } else if (lower.contains('mpv') || lower.contains('media')) {
+    } else if (lower.contains('mpv') || lower.contains('media') || lower.contains('music')) {
       guesses.addAll(['mpv', 'vlc', 'applications-multimedia']);
     } else if (lower.contains('kodi')) {
       guesses.add('kodi');
     } else if (lower.contains('terminal')) {
-      guesses.addAll(['utilities-terminal', 'xfce4-terminal', 'org.gnome.Terminal']);
+      guesses.addAll(['utilities-terminal', 'xfce4-terminal', 'org.gnome.Terminal', 'xterm-color']);
     } else if (lower.contains('setting')) {
-      guesses.addAll(['preferences-system', 'org.gnome.Settings']);
+      guesses.addAll(['preferences-system', 'preferences-system-notifications', 'xfce4-settings', 'org.gnome.Settings']);
     } else if (lower.contains('file')) {
-      guesses.addAll(['system-file-manager', 'thunar', 'org.gnome.Nautilus']);
+      guesses.addAll(['system-file-manager', 'thunar', 'folder', 'org.gnome.Nautilus']);
     }
     final firstBin = cmd.trim().split(RegExp(r'\s+')).first.split('/').last;
     if (firstBin.isNotEmpty) guesses.add(firstBin);

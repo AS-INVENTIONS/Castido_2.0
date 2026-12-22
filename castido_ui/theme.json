@@ -1,111 +1,102 @@
 {
-  "themeName": "Anti-Gravity Interactive Flight Deck",
+  "themeName": "ASOS Castido Default",
   "accentColor": "#00F5D4",
-
   "background": {
-    "type": "gradient",
+    "color": "#040711",
     "gradientColors": [
-      "#030712",
-      "#0F172A",
-      "#1E1B4B",
-      "#0A0F1D"
+      "#040711",
+      "#0B1326",
+      "#050914"
     ],
     "direction": "vertical"
   },
-
-  "overlays": [
-    {
-      "type": "text",
-      "text": "CLICKABLE D-PAD CONTROLLER",
-      "position": { "x": "13%", "y": "28%" },
-      "fontSize": 11,
-      "bold": true,
-      "color": "#64748B",
-      "letterSpacing": 2.0
-    },
-    {
-      "type": "icon_button",
-      "icon": "arrow_upward",
-      "action": "up",
-      "position": { "x": "13%", "y": "35%" },
-      "size": 26,
-      "color": "#00F5D4",
-      "bg": "#0F172A",
-      "radius": 14
-    },
-    {
-      "type": "icon_button",
-      "icon": "arrow_back",
-      "action": "left",
-      "position": { "x": "8%", "y": "44%" },
-      "size": 26,
-      "color": "#00F5D4",
-      "bg": "#0F172A",
-      "radius": 14
-    },
-    {
-      "type": "icon_button",
-      "icon": "arrow_forward",
-      "action": "right",
-      "position": { "x": "18%", "y": "44%" },
-      "size": 26,
-      "color": "#00F5D4",
-      "bg": "#0F172A",
-      "radius": 14
-    },
-    {
-      "type": "icon_button",
-      "icon": "arrow_downward",
-      "action": "down",
-      "position": { "x": "13%", "y": "53%" },
-      "size": 26,
-      "color": "#00F5D4",
-      "bg": "#0F172A",
-      "radius": 14
-    },
-    {
-      "type": "text",
-      "text": "ORBITAL FLIGHT RADAR",
-      "position": { "x": "55%", "y": "18%" },
-      "fontSize": 13,
-      "bold": true,
-      "color": "#00F5D4",
-      "letterSpacing": 3.0
-    },
-    {
-      "type": "clock",
-      "position": { "x": "88%", "y": "5%" },
-      "fontSize": 30,
-      "color": "#FFFFFF"
-    }
-  ],
-
   "logo": {
     "anchor": "top-left",
-    "opacity": 0.95,
-    "tint": "auto"
+    "tint": "auto",
+    "opacity": 0.94
   },
-
+  "navBar": {
+    "enabled": true,
+    "anchor": "bottom-center",
+    "shape": "pill",
+    "autoHideSeconds": 4,
+    "color": "#CC0B1120"
+  },
+  "overlays": [
+    {
+      "type": "clock",
+      "position": {
+        "x": "93%",
+        "y": "6%",
+        "anchor": "right"
+      },
+      "fontSize": 28,
+      "color": "#E2E8F0"
+    },
+    {
+      "type": "text",
+      "text": "ASOS CASTIDO MIMIC 2.0",
+      "position": {
+        "x": "50%",
+        "y": "28%",
+        "anchor": "center"
+      },
+      "fontSize": 13,
+      "bold": true,
+      "color": "#00F5D4"
+    }
+  ],
   "appsDeck": {
-    "mathCurve": "custom",
-    "formulaX": "sin(dist * 0.9) * 260 + (dist * 45)",
-    "formulaY": "-cos(dist * 0.9) * 140 - (dist * 40)",
-    "origin": { "x": "55%", "y": "55%" },
-    "spacing": 120,
-    "focusedScale": 1.50,
-    "unfocusedScale": 0.72,
-    "unfocusedOpacity": 0.55,
-    "cardShape": "circle",
-    "cardRadius": 28
+    "mathCurve": "horizontal",
+    "origin": {
+      "x": "50%",
+      "y": "58%"
+    },
+    "spacing": 128,
+    "focusedScale": 1.38,
+    "unfocusedScale": 0.9,
+    "unfocusedOpacity": 0.8,
+    "cardShape": "rounded",
+    "cardRadius": 20,
+    "cardBg": "transparent",
+    "iconTint": "none"
   },
-
   "apps": [
-    { "name": "Flight Core", "icon": "robot", "color": "#00F5D4", "command": "echo Flight Core" },
-    { "name": "YouTube", "icon": "play", "color": "#EF4444", "command": "chromium --kiosk https://youtube.com/tv" },
-    { "name": "Satellite TV", "icon": "tv", "color": "#3B82F6", "command": "" },
-    { "name": "Terminal HUD", "icon": "terminal", "color": "#10B981", "command": "x-terminal-emulator" },
-    { "name": "Deep Space Media", "icon": "movie", "color": "#A855F7", "command": "mpv" },
-    { "name": "Radio Stream", "icon": "music", "color": "#EC4899", "command": "" },
-    { "name": "Settings", "icon": "settings", "color": "#F59E0B", "command": "" }
+    {
+      "name": "YouTube",
+      "icon": "play",
+      "color": "#FF334B",
+      "command": "chromium --kiosk https://youtube.com/tv"
+    },
+    {
+      "name": "Browser",
+      "icon": "web",
+      "color": "#38BDF8",
+      "command": "chromium --kiosk https://google.com"
+    },
+    {
+      "name": "Media",
+      "icon": "movie",
+      "color": "#B388FF",
+      "command": "mpv"
+    },
+    {
+      "name": "Files",
+      "icon": "apps",
+      "color": "#38EF7D",
+      "command": "thunar"
+    },
+    {
+      "name": "Terminal",
+      "icon": "terminal",
+      "color": "#00F5D4",
+      "command": "xfce4-terminal"
+    },
+    {
+      "name": "Settings",
+      "icon": "settings",
+      "color": "#FFD166",
+      "command": ""
+    }
   ]
 }

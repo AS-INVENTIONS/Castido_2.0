@@ -140,6 +140,15 @@ class CastidoAppsManager {
           return p2;
         }
       }
+      for (final sub in ['apps', 'places', 'categories']) {
+        for (final sz in ['64', '48', '96', '128', '32']) {
+          final p3 = '/usr/share/icons/$theme/$sub/$sz/$nameOnly.png';
+          if (File(p3).existsSync()) {
+            cache[clean] = p3;
+            return p3;
+          }
+        }
+      }
     }
     cache[clean] = null;
     return null;

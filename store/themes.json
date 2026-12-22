@@ -73,7 +73,7 @@
       "version": "2.0",
       "description": "Interactive orbital radar deck with custom trigonometric math curve.",
       "type": "json",
-      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/castido_ui/themes/flight_deck.json",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/store/presets/flight_deck.json",
       "previewUrl": "",
       "accentColor": "#00F5D4",
       "tags": [
@@ -88,7 +88,7 @@
       "version": "2.0",
       "description": "Warm horizon gradient Smart TV launcher with clean horizontal dock.",
       "type": "json",
-      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/castido_ui/themes/sunset_tv.json",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/store/presets/sunset_tv.json",
       "previewUrl": "",
       "accentColor": "#E27E36",
       "tags": [
@@ -103,13 +103,28 @@
       "version": "2.0",
       "description": "Live Dart script UI where floating app tiles magnetically snap to your query.",
       "type": "json",
-      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/castido_ui/themes/eval_magnetic_search.json",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/store/presets/eval_magnetic_search.json",
       "scriptUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/castido_ui/scripts/magnetic_search.dart",
       "previewUrl": "",
       "accentColor": "#00F5D4",
       "tags": [
         "EVAL",
         "SEARCH"
+      ]
+    },
+    {
+      "id": "store_cyber_orbit",
+      "name": "Cyber Orbit Smart TV",
+      "author": "AS-INVENTIONS",
+      "version": "2.0",
+      "description": "Circular orbital Smart TV layout with glowing neon rings.",
+      "type": "json",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/store/presets/cyber_orbit.json",
+      "previewUrl": "",
+      "accentColor": "#00E5FF",
+      "tags": [
+        "CANVAS",
+        "ORBIT"
       ]
     }
   ]
