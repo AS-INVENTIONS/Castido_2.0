@@ -165,6 +165,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   double _unfocusedOpacity = 0.75;
   String _cardShape = "rounded";
   double _cardRadius = 16.0;
+  String _cardBgMode = "default";
+  String _iconTint = "none";
+  double _iconOpacity = 1.0;
   List<Map<String, dynamic>> _apps = [];
 
   // Protected AS-INVENTIONS Logo HUD
@@ -470,6 +473,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               _originX = _parsePercent(deck['origin']['x'], 0.5);
               _originY = _parsePercent(deck['origin']['y'], 0.62);
             }
+            _cardBgMode = (deck['cardBg'] ?? 'default').toString().trim();
+            _iconTint = (deck['iconTint'] ?? 'none').toString().trim();
+            _iconOpacity = ((deck['iconOpacity'] as num?)?.toDouble() ?? 1.0).clamp(0.2, 1.0);
+          } else {
+            _cardBgMode = 'default';
+            _iconTint = 'none';
+            _iconOpacity = 1.0;
           }
 
           if (data['apps'] != null) {
@@ -2369,11 +2379,37 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     } else {
       return fallback;
     }
+    final Color refBg = _sampledLogoBgColor ??
+        (_gradientColors.isNotEmpty ? _gradientColors.first : _bgColor);
+    Color? tintColor;
+    final tLower = _iconTint.toLowerCase();
+    if (tLower == 'auto') {
+      final useDark = _contrastRatio(const Color(0xFF0F172A), refBg) > _contrastRatio(Colors.white, refBg);
+      tintColor = useDark ? const Color(0xFF0F172A) : Colors.white;
+    } else if (tLower == 'white') {
+      tintColor = Colors.white;
+    } else if (tLower == 'black') {
+      tintColor = Colors.black;
+    } else if (tLower.startsWith('#')) {
+      tintColor = _parseColor(_iconTint, fallback: Colors.white);
+    }
+
+    Widget themed = inner;
+    if (tintColor != null) {
+      themed = ColorFiltered(
+        colorFilter: ColorFilter.mode(tintColor, BlendMode.srcIn),
+        child: themed,
+      );
+    }
+    if (_iconOpacity < 0.999) {
+      themed = Opacity(opacity: _iconOpacity, child: themed);
+    }
+
     return _cardShape == 'circle'
-        ? ClipOval(child: inner)
+        ? ClipOval(child: themed)
         : ClipRRect(
             borderRadius: BorderRadius.circular((_cardRadius - 2).clamp(0.0, 99.0)),
-            child: inner,
+            child: themed,
           );
   }
 
@@ -2569,6 +2605,13 @@ _requestOpenConsole(tab: 'guest');
                     searchQuery: _evalSearchQuery,
                     selectedIndex: _evalSelectedIndex,
                     settingsJson: jsonEncode(_userPrefs),
+                    appsJson: jsonEncode(_apps.map((a) => {
+                      'name': a['name'],
+                      'icon': a['icon'],
+                      'iconPath': a['iconPath'] ?? '',
+                      'color': _colorHex(a['color'] as Color),
+                      'cmd': a['cmd'] ?? '',
+                    }).toList()),
                     onSearchChanged: (q) => setState(() => _evalSearchQuery = q),
                     onSelectedIndexChanged: (idx) => setState(() => _evalSelectedIndex = idx),
                     onBridgeTrigger: (action, payload) {
@@ -2615,7 +2658,15 @@ _requestOpenConsole(tab: 'guest');
                             decoration: BoxDecoration(
                               shape: _cardShape == 'circle' ? BoxShape.circle : BoxShape.rectangle,
                               borderRadius: _cardShape == 'circle' ? null : BorderRadius.circular(_cardRadius),
-                              color: ((_apps[index]['iconPath'] ?? '').toString().isNotEmpty) ? const Color(0xCC0F172A) : _apps[index]['color'],
+                              color: _cardBgMode.toLowerCase() == 'transparent'
+                                  ? Colors.transparent
+                                  : (_cardBgMode.toLowerCase() == 'accent'
+                                      ? _accentColor.withOpacity(0.18)
+                                      : (_cardBgMode.startsWith('#')
+                                          ? _parseColor(_cardBgMode, fallback: Colors.transparent)
+                                          : (((_apps[index]['iconPath'] ?? '').toString().isNotEmpty)
+                                              ? const Color(0xCC0F172A)
+                                              : _apps[index]['color']))),
                               border: Border.all(
                                 color: isSelected ? Colors.white : Colors.transparent,
                                 width: isSelected ? 3.0 : 0.0,

@@ -12,6 +12,7 @@ class CastidoEvalCanvas extends StatefulWidget {
   final String searchQuery;
   final int selectedIndex;
   final String settingsJson;
+  final String appsJson;
   final ValueChanged<String>? onSearchChanged;
   final ValueChanged<int>? onSelectedIndexChanged;
   final void Function(String action, String payload) onBridgeTrigger;
@@ -24,6 +25,7 @@ class CastidoEvalCanvas extends StatefulWidget {
     this.searchQuery = '',
     this.selectedIndex = 0,
     this.settingsJson = '{}',
+    this.appsJson = '[]',
     this.onSearchChanged,
     this.onSelectedIndexChanged,
     required this.onBridgeTrigger,
@@ -162,11 +164,14 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> with WidgetsBindi
     try {
       final bool acceptsSettings =
           RegExp(r'\bWidget\s+buildUI\s*\([^)]*\bsettingsJson\b[^)]*\)').hasMatch(widget.scriptCode);
+      final bool acceptsApps =
+          RegExp(r'\bWidget\s+buildUI\s*\([^)]*\bappsJson\b[^)]*\)').hasMatch(widget.scriptCode);
       final Map<String, dynamic> execArgs = {
         't': _t,
         'query': widget.searchQuery,
         'selectedIdx': widget.selectedIndex,
         if (acceptsSettings) 'settingsJson': widget.settingsJson,
+        if (acceptsApps) 'appsJson': widget.appsJson,
         'trigger': (dynamic actionObj, dynamic payloadObj) {
             final action = actionObj?.toString() ?? '';
             final payload = payloadObj?.toString() ?? '';
