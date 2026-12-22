@@ -1,0 +1,82 @@
+{
+  "os": "ASOS Castido Mimic (Castido 2.0 OS)",
+  "brand": "AS-INVENTIONS",
+  "version": "2.0",
+  "securityModel": "Segments are evaluated sequentially. Guest/Untrusted AI batches halt immediately at the first restricted action with PERMISSION DENIED.",
+  "guestSafeActions": [
+    {
+      "action": "nav",
+      "params": {
+        "dir": "up|down|left|right|select"
+      },
+      "desc": "Navigate home launcher"
+    },
+    {
+      "action": "vol",
+      "params": {
+        "op": "vol_up|vol_down|vol_mute"
+      },
+      "desc": "Adjust TV audio volume"
+    },
+    {
+      "action": "home",
+      "params": {},
+      "desc": "Return focus to Castido OS Home screen"
+    },
+    {
+      "action": "back",
+      "params": {},
+      "desc": "Close popup or send Escape to safe media window"
+    },
+    {
+      "action": "launch_app",
+      "params": {
+        "name": "YouTube|Media"
+      },
+      "desc": "Launch whitelisted media/browser app as castido_guest"
+    },
+    {
+      "action": "type",
+      "params": {
+        "text": "search query"
+      },
+      "desc": "Type safe search text"
+    },
+    {
+      "action": "theme",
+      "params": {
+        "id": "vault_or_builtin_id"
+      },
+      "desc": "Switch theme if Guest allowThemes is ON"
+    }
+  ],
+  "adminOnlyActions": [
+    {
+      "action": "debug",
+      "desc": "Open Admin Control Center"
+    },
+    {
+      "action": "reload",
+      "desc": "Reload active theme.json"
+    },
+    {
+      "action": "reboot",
+      "desc": "Reboot system"
+    },
+    {
+      "action": "power_off",
+      "desc": "Power off system"
+    },
+    {
+      "action": "cmd",
+      "desc": "Run shell command (still filtered by CastidoSecurityGuard)"
+    }
+  ],
+  "blockedAlways": [
+    "rm -rf",
+    "mkfs",
+    "dd if=",
+    "fork_bomb",
+    "raw_disk_write"
+  ]
+}

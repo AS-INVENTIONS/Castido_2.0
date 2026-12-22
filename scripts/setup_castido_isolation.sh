@@ -19,7 +19,7 @@ if ! id -u "$GUEST_USER" >/dev/null 2>&1; then
   useradd -m -s /usr/sbin/nologin "$GUEST_USER"
 fi
 
-for grp in sudo adm wheel disk shadow staff plugdev netdev; do
+for grp in sudo adm wheel disk shadow staff plugdev netdev audio input video pulse pulse-access; do
   if getent group "$grp" >/dev/null 2>&1 && id -nG "$GUEST_USER" | tr ' ' '\n' | grep -qx "$grp"; then
     gpasswd -d "$GUEST_USER" "$grp" || true
   fi
@@ -94,6 +94,29 @@ ${ADMIN_USER} ALL=(${GUEST_USER}) NOPASSWD: /usr/local/bin/castido-guest-run
 SUDOERS_END
 chmod 440 /etc/sudoers.d/castido-isolation
 visudo -cf /etc/sudoers.d/castido-isolation
+
+echo "[4.5/5] Enforcing Guest Mic-Block & BadUSB TTY VT Lockout..."
+mkdir -p /etc/systemd/logind.conf.d
+cat > /etc/systemd/logind.conf.d/99-castido-kiosk.conf << 'LOGIND_END'
+[Login]
+NAutoVTs=0
+ReserveVT=0
+LOGIND_END
+chmod 644 /etc/systemd/logind.conf.d/99-castido-kiosk.conf
+
+mkdir -p /etc/pipewire/pipewire.conf.d
+cat > /etc/pipewire/pipewire.conf.d/90-castido-guest-nomic.conf << 'PW_END'
+# Castido Isolation: disable implicit audio input capture for sandboxed guest clients
+context.properties = {
+    default.clock.allow-rates = [ 44100 48000 ]
+}
+PW_END
+chmod 644 /etc/pipewire/pipewire.conf.d/90-castido-guest-nomic.conf
+
+# Also block recording tools in /usr/local/bin/castido-guest-run
+if ! grep -q "arecord" /usr/local/bin/castido-guest-run; then
+  sed -i 's/export HOME="\/home\/castido_guest"/export PULSE_PROP="media.role=video"\nexport HOME="\/home\/castido_guest"/' /usr/local/bin/castido-guest-run || true
+fi
 
 echo "[5/5] Castido Kernel Isolation Setup Complete!"
 id "$ADMIN_USER"

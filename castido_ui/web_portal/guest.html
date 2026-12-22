@@ -112,7 +112,18 @@
       <div class="dpad">
         <div></div><button onclick="gAct('up')">▲</button><div></div>
         <button onclick="gAct('left')">◀</button><button class="okbtn" onclick="gAct('select')">OK</button><button onclick="gAct('right')">▶</button>
-        <div></div><button onclick="gAct('down')">▼</button><div></div>
+        <button style="font-size:12px;" onclick="gAct('back')">◀ Back</button><button onclick="gAct('down')">▼</button><button style="font-size:12px;" onclick="gAct('home')">🏠 Home</button>
+      </div>
+    </div>
+
+    <div id="mapCard" class="card hidden">
+      <div class="card-head">
+        <span class="title" style="margin:0;">TV LAYOUT COLOR MAP (1KB)</span>
+        <button class="swap-btn" onclick="toggleLayoutMap()">🗺 Show / Hide</button>
+      </div>
+      <div id="mapPane" class="hidden">
+        <canvas id="layoutCanvas" width="360" height="202" style="width:100%;height:auto;border-radius:12px;border:1px solid #1e293b;background:#030508;cursor:pointer;"></canvas>
+        <div style="font-size:10.5px;color:#64748b;margin-top:6px;">Tap color shape to focus • Tap selected shape to launch</div>
       </div>
     </div>
 
@@ -285,6 +296,7 @@ async function syncStatus() {
     }
 
     document.getElementById('dpadCard').classList.toggle('hidden', !p.allowDpad);
+    document.getElementById('mapCard').classList.toggle('hidden', !p.allowDpad);
     document.getElementById('volCard').classList.toggle('hidden', !p.allowVolume);
     document.getElementById('themesCard').classList.toggle('hidden', !p.allowThemes);
     document.getElementById('wpCard').classList.toggle('hidden', !p.allowWallpaper);
@@ -580,6 +592,87 @@ window.addEventListener('online', () => {
   ensureMouseWs();
 });
 
+let mapOpen = false;
+let lastMapData = null;
+
+function toggleLayoutMap() {
+  mapOpen = !mapOpen;
+  document.getElementById('mapPane').classList.toggle('hidden', !mapOpen);
+  if (mapOpen) refreshLayoutMap();
+}
+
+async function refreshLayoutMap() {
+  if (!mapOpen || !token) return;
+  try {
+    const r = await fetch('/api/guest/layout_map?token=' + encodeURIComponent(token));
+    const d = await r.json();
+    if (!d.ok) return;
+    lastMapData = d;
+    const cv = document.getElementById('layoutCanvas');
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = d.bgColor || '#030508';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+
+    (d.items || []).forEach(it => {
+      const cx = it.x * cv.width;
+      const cy = it.y * cv.height;
+      const sz = Math.max(18, it.size * cv.width);
+      ctx.save();
+      ctx.fillStyle = it.color || '#00F5D4';
+      ctx.strokeStyle = it.selected ? '#FFFFFF' : 'rgba(255,255,255,0.25)';
+      ctx.lineWidth = it.selected ? 3 : 1;
+      ctx.beginPath();
+      if (it.shape === 'circle') {
+        ctx.arc(cx, cy, sz / 2, 0, Math.PI * 2);
+      } else {
+        const r = 6;
+        const x0 = cx - sz / 2, y0 = cy - sz / 2;
+        ctx.roundRect ? ctx.roundRect(x0, y0, sz, sz, r) : ctx.rect(x0, y0, sz, sz);
+      }
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 9px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText((it.name || '').slice(0, 10), cx, cy + sz / 2 + 12);
+      ctx.restore();
+    });
+  } catch (_) {}
+}
+
+document.getElementById('layoutCanvas').addEventListener('click', async (e) => {
+  if (!lastMapData || !Array.isArray(lastMapData.items)) return;
+  const cv = e.target;
+  const rect = cv.getBoundingClientRect();
+  const rx = (e.clientX - rect.left) / rect.width;
+  const ry = (e.clientY - rect.top) / rect.height;
+  let hit = null, bestDist = 999;
+  lastMapData.items.forEach(it => {
+    const dist = Math.hypot(rx - it.x, ry - it.y);
+    if (dist < Math.max(0.08, it.size * 0.9) && dist < bestDist) {
+      bestDist = dist;
+      hit = it;
+    }
+  });
+  if (hit) {
+    const r = await fetch('/api/guest/tap_map', {
+      method: 'POST',
+      headers: hdrs(),
+      body: JSON.stringify({ index: hit.index, launch: !!hit.selected }),
+    });
+    if (r.status === 403) {
+      const d = await r.json().catch(() => ({}));
+      const pill = document.getElementById('statusPill');
+      pill.className = 'pill err';
+      pill.textContent = d.error || 'Permission Denied!';
+      setTimeout(syncStatus, 1800);
+    } else {
+      refreshLayoutMap();
+    }
+  }
+});
+
+setInterval(refreshLayoutMap, 1400);
 syncStatus();
 setInterval(syncStatus, 5000);
 </script>

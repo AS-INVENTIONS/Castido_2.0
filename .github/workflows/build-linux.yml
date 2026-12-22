@@ -34,6 +34,7 @@ jobs:
       - name: Package Linux Binary, Themes, Web Portal & Scripts
         run: |
           cp castido_ui/theme.json castido_ui/build/linux/x64/release/bundle/
+          cp castido_ui/knowledge.json castido_ui/build/linux/x64/release/bundle/
           cp -r castido_ui/themes castido_ui/build/linux/x64/release/bundle/
           cp -r castido_ui/web_portal castido_ui/build/linux/x64/release/bundle/
           cp -r castido_ui/scripts castido_ui/build/linux/x64/release/bundle/

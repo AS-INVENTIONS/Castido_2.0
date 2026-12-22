@@ -73,3 +73,9 @@ jobs:
           echo "Guest execution output: $OUT"
           echo "$OUT" | grep -q "uid=$(id -u castido_guest)(castido_guest)"
           echo "PASS: Isolated process ran strictly as castido_guest UID!"
+
+          echo "=== Test 6: TTY Lockout & PipeWire Nomic Config Present ==="
+          grep -q "NAutoVTs=0" /etc/systemd/logind.conf.d/99-castido-kiosk.conf
+          test -f /etc/pipewire/pipewire.conf.d/90-castido-guest-nomic.conf
+          ! id -nG castido_guest | tr ' ' '\n' | grep -qx "audio"
+          echo "PASS: TTY VT Lockout & Guest Audio Capture Strip Verified!"

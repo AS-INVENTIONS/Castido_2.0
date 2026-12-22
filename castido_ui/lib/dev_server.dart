@@ -65,6 +65,9 @@ class CastidoDevServer {
   final Future<void> Function(CastidoThemeEntry entry) onActivateInstalledTheme;
   final Future<bool> Function(Map<String, dynamic> payload) onGuestMouse;
   final void Function(int dx, int dy) onGuestMouseFastMove;
+  final Map<String, dynamic> Function() getLayoutMap;
+  final Future<bool> Function(int index, bool launch, bool asGuest) onTapMapItem;
+  final Future<Map<String, dynamic>> Function(List<dynamic> segments, bool asGuest) onExecuteBatch;
 
   CastidoDevServer({
     this.port = 2026,
@@ -81,6 +84,9 @@ class CastidoDevServer {
     required this.onActivateInstalledTheme,
     required this.onGuestMouse,
     required this.onGuestMouseFastMove,
+    required this.getLayoutMap,
+    required this.onTapMapItem,
+    required this.onExecuteBatch,
   });
 
   Future<void> start() async {
@@ -223,6 +229,22 @@ class CastidoDevServer {
     },
     setWallpaper: async (url) => {
       const r = await fetch('/api/guest/wallpaper', { method: 'POST', headers: hdrs(), body: JSON.stringify({ url: url }) });
+      return r.json();
+    },
+    getLayoutMap: async () => {
+      const r = await fetch('/api/guest/layout_map?token=' + encodeURIComponent(token));
+      return r.json();
+    },
+    tapMapItem: async (index, launch) => {
+      const r = await fetch('/api/guest/tap_map', { method: 'POST', headers: hdrs(), body: JSON.stringify({ index: index, launch: !!launch }) });
+      return r.json();
+    },
+    runBatch: async (segments) => {
+      const r = await fetch('/api/guest/batch', { method: 'POST', headers: hdrs(), body: JSON.stringify({ segments: segments }) });
+      return r.json();
+    },
+    goHome: async () => {
+      const r = await fetch('/api/guest/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: 'home' }) });
       return r.json();
     },
     moveMouse: async (dx, dy) => {
@@ -381,6 +403,60 @@ class CastidoDevServer {
             await res.addStream(f.openRead());
           }
         }
+      } else if (req.method == 'GET' && path == '/api/guest/layout_map') {
+        res.headers.contentType = ContentType.json;
+        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        if (!guestManager.isTokenValid(tok)) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Guest session disabled or expired'}));
+        } else {
+          res.write(jsonEncode(getLayoutMap()));
+        }
+      } else if (req.method == 'POST' && path == '/api/guest/tap_map') {
+        res.headers.contentType = ContentType.json;
+        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        if (!guestManager.isTokenValid(tok) || !guestManager.config.allowDpad) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Navigation disabled for guests'}));
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          final idx = (data['index'] as num?)?.toInt() ?? 0;
+          final launch = data['launch'] == true;
+          final ok = await onTapMapItem(idx, launch, true);
+          if (ok) {
+            res.write(jsonEncode({'ok': true}));
+          } else {
+            res.statusCode = HttpStatus.forbidden;
+            res.write(jsonEncode({'ok': false, 'error': 'Permission Denied: Restricted App'}));
+          }
+        }
+      } else if (req.method == 'POST' && path == '/api/guest/batch') {
+        res.headers.contentType = ContentType.json;
+        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        if (!guestManager.isTokenValid(tok)) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Guest session disabled or expired'}));
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          final segs = (data is Map && data['segments'] is List) ? data['segments'] as List : <dynamic>[];
+          final result = await onExecuteBatch(segs, true);
+          if (result['ok'] != true) res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode(result));
+        }
+      } else if (req.method == 'POST' && path == '/api/admin/batch') {
+        res.headers.contentType = ContentType.json;
+        if (!_isAdminAuthorized(req)) {
+          await _sendForbiddenAdmin(res);
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          final data = jsonDecode(body);
+          final segs = (data is Map && data['segments'] is List) ? data['segments'] as List : <dynamic>[];
+          final result = await onExecuteBatch(segs, false);
+          if (result['ok'] != true) res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode(result));
+        }
       } else if (req.method == 'GET' && path == '/api/guest/status') {
         res.headers.contentType = ContentType.json;
         final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
@@ -417,7 +493,7 @@ class CastidoDevServer {
           final data = jsonDecode(body);
           final act = (data['action'] ?? '').toString().toLowerCase();
           final cfg = guestManager.config;
-          const dpadActs = {'up', 'down', 'left', 'right', 'select'};
+          const dpadActs = {'up', 'down', 'left', 'right', 'select', 'home', 'back'};
           const volActs = {'vol_up', 'vol_down', 'vol_mute'};
           if (dpadActs.contains(act) && cfg.allowDpad) {
             onAction('guest_dpad_$act', null);

@@ -132,6 +132,17 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   String? _permissionDeniedMsg;
   Timer? _permissionDeniedTimer;
   DateTime _lastGuestPointerAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Size _lastScreenSize = const Size(1280, 720);
+  // Auto-Hiding OS Navigation Pill (Designer customizable + Automatic OS Fallback)
+  bool _navBarEnabled = true;
+  String _navBarAnchor = 'bottom-center';
+  String _navBarShape = 'pill';
+  Color _navBarColor = const Color(0xDD0B1120);
+  int _navBarAutoHideSec = 4;
+  bool _navBarVisible = true;
+  Timer? _navBarHideTimer;
+  bool _showRecentWindows = false;
+  List<Map<String, String>> _recentWindows = [];
   final CastidoFastPointer _fastPointer = CastidoFastPointer();
   String _wallpaperFit = "cover";
   double _wallpaperAlignX = 0.0;
@@ -182,6 +193,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       }
     });
     _bootSplashCtrl.forward();
+    _revealNavBar();
     _loadOsConfigSync();
     _loadActiveThemeMeta();
     _loadFallbackDefaults();
@@ -246,6 +258,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           _fastPointer.moveRelative(dx, dy);
         }
       },
+      getLayoutMap: _buildLayoutMapJson,
+      onTapMapItem: _handleTapMapItem,
+      onExecuteBatch: _executeActionBatch,
     );
     _devServer.start();
   }
@@ -400,6 +415,21 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
             _logoTint = data['logo']['tint'] ?? _logoTint;
             double op = (data['logo']['opacity'] as num?)?.toDouble() ?? 0.92;
             _logoOpacity = op.clamp(0.80, 1.0);
+          }
+
+          // NavBar config (Reset to OS fallback defaults if theme omits it)
+          _navBarEnabled = true;
+          _navBarAnchor = 'bottom-center';
+          _navBarShape = 'pill';
+          _navBarColor = const Color(0xDD0B1120);
+          _navBarAutoHideSec = 4;
+          if (data['navBar'] is Map) {
+            final nb = data['navBar'] as Map;
+            _navBarEnabled = nb['enabled'] != false;
+            _navBarAnchor = (nb['anchor'] ?? 'bottom-center').toString();
+            _navBarShape = (nb['shape'] ?? 'pill').toString();
+            if (nb['color'] != null) _navBarColor = _parseColor(nb['color'], fallback: const Color(0xDD0B1120));
+            _navBarAutoHideSec = ((nb['autoHideSeconds'] as num?)?.toInt() ?? 4).clamp(0, 30);
           }
 
           if (data['appsDeck'] != null) {
@@ -603,6 +633,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         _rotate(1);
       } else if (dir == 'select' && _apps.isNotEmpty) {
         _launchApp(_apps[_selectedIndex], asGuest: true);
+      } else if (dir == 'home') {
+        _bringCastidoHome();
+      } else if (dir == 'back') {
+        _handleOsBackAction(asGuest: true);
       }
       return;
     }
@@ -704,6 +738,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _clockTimer.cancel();
     _volumeOsdTimer?.cancel();
     _permissionDeniedTimer?.cancel();
+    _navBarHideTimer?.cancel();
     _previewCaptureTimer?.cancel();
     _pairingTvRefreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -1218,6 +1253,249 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     );
   }
 
+  void _revealNavBar() {
+    if (!_navBarVisible && mounted) {
+      setState(() => _navBarVisible = true);
+    }
+    _navBarHideTimer?.cancel();
+    if (_navBarAutoHideSec > 0) {
+      _navBarHideTimer = Timer(Duration(seconds: _navBarAutoHideSec), () {
+        if (mounted && !_showRecentWindows && !_showDebugConsole) {
+          setState(() => _navBarVisible = false);
+        }
+      });
+    }
+  }
+
+  Future<void> _bringCastidoHome() async {
+    if (mounted) {
+      setState(() {
+        _showRecentWindows = false;
+        _showGuestQrPopup = false;
+        _showPairingQrPopup = false;
+      });
+      _focusNode.requestFocus();
+    }
+    try {
+      await Process.run('bash', [
+        '-c',
+        'wmctrl -a "Castido 2.0" 2>/dev/null || xdotool search --name "Castido 2.0" windowactivate 2>/dev/null || true'
+      ]);
+    } catch (_) {}
+    _notify("Castido Home");
+  }
+
+  Future<void> _handleOsBackAction({bool asGuest = false}) async {
+    if (_showRecentWindows) {
+      setState(() => _showRecentWindows = false);
+      return;
+    }
+    if (_showGuestQrPopup || _showPairingQrPopup) {
+      setState(() {
+        _showGuestQrPopup = false;
+        _showPairingQrPopup = false;
+      });
+      _focusNode.requestFocus();
+      return;
+    }
+    if (_showDebugConsole && !asGuest) {
+      setState(() => _showDebugConsole = false);
+      _focusNode.requestFocus();
+      return;
+    }
+    final winInfo = await CastidoIsolationManager.classifyActiveX11WindowWithId();
+    if (winInfo['status'] == 'media' && winInfo['winId'] != null) {
+      await Process.run('xdotool', ['key', '--window', winInfo['winId']!, 'Escape']);
+    } else if (!asGuest && winInfo['status'] != 'castido') {
+      await Process.run('xdotool', ['key', 'Escape']);
+    }
+  }
+
+  Future<void> _openRecentSwitcher() async {
+    final List<Map<String, String>> wins = [];
+    try {
+      final res = await Process.run('bash', [
+        '-c',
+        'wmctrl -l 2>/dev/null || xdotool search --onlyvisible --name "." getwindowname %@ 2>/dev/null'
+      ]);
+      if (res.exitCode == 0) {
+        for (final line in res.stdout.toString().split('\n')) {
+          final t = line.trim();
+          if (t.isEmpty) continue;
+          final m = RegExp(r'^(0x[0-9a-fA-F]+)\s+\S+\s+\S+\s+(.+)$').firstMatch(t);
+          if (m != null) {
+            wins.add({'id': m.group(1)!, 'title': m.group(2)!});
+          } else {
+            wins.add({'id': '', 'title': t});
+          }
+        }
+      }
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _recentWindows = wins;
+        _showRecentWindows = !_showRecentWindows;
+      });
+    }
+  }
+
+  String _colorHex(Color c) => '#${(c.value & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  Map<String, dynamic> _buildLayoutMapJson() {
+    final sz = _lastScreenSize;
+    final List<Map<String, dynamic>> items = [];
+    for (int i = 0; i < _apps.length; i++) {
+      final pos = _computeItemPosition(i, sz);
+      final isSel = i == _selectedIndex;
+      final itemSize = 58.0 * (isSel ? _focusedScale : _unfocusedScale);
+      items.add({
+        'index': i,
+        'name': (_apps[i]['name'] ?? 'App').toString(),
+        'x': double.parse((pos.dx / sz.width).toStringAsFixed(4)),
+        'y': double.parse((pos.dy / sz.height).toStringAsFixed(4)),
+        'size': double.parse((itemSize / sz.width).toStringAsFixed(4)),
+        'shape': _cardShape,
+        'color': _colorHex(_apps[i]['color'] as Color),
+        'selected': isSel,
+      });
+    }
+    return {
+      'ok': true,
+      'width': sz.width.round(),
+      'height': sz.height.round(),
+      'mode': _engineMode,
+      'selectedIndex': _selectedIndex,
+      'bgColor': _colorHex(_bgColor),
+      'accentColor': _colorHex(_accentColor),
+      'items': items,
+    };
+  }
+
+  Future<bool> _handleTapMapItem(int index, bool launch, bool asGuest) async {
+    if (index < 0 || index >= _apps.length) return false;
+    if (mounted) {
+      setState(() => _selectedIndex = index);
+    }
+    if (launch) {
+      final cmd = (_apps[index]['cmd'] ?? '').toString();
+      if (asGuest && cmd.isNotEmpty && !CastidoIsolationManager.isCommandAllowedForGuest(cmd)) {
+        _triggerPermissionDenied('Restricted App in Guest Mode');
+        return false;
+      }
+      _launchApp(_apps[index], asGuest: asGuest);
+    }
+    return true;
+  }
+
+  Future<Map<String, dynamic>> _executeActionBatch(List<dynamic> segments, bool asGuest) async {
+    final int limit = math.min(segments.length, 20);
+    int executed = 0;
+    final cfg = _guestManager.config;
+
+    for (int i = 0; i < limit; i++) {
+      final seg = segments[i];
+      if (seg is! Map) {
+        return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Invalid segment #$i'};
+      }
+      final act = (seg['action'] ?? '').toString().toLowerCase().trim();
+
+      if (act == 'nav') {
+        if (asGuest && !cfg.allowDpad) {
+          _triggerPermissionDenied('Segment #$i blocked: D-Pad disabled');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+        final dir = (seg['dir'] ?? '').toString().toLowerCase();
+        if (dir == 'up' || dir == 'left') {
+          _rotate(-1);
+        } else if (dir == 'down' || dir == 'right') {
+          _rotate(1);
+        } else if (dir == 'select' && _apps.isNotEmpty) {
+          final cmd = (_apps[_selectedIndex]['cmd'] ?? '').toString();
+          if (asGuest && cmd.isNotEmpty && !CastidoIsolationManager.isCommandAllowedForGuest(cmd)) {
+            _triggerPermissionDenied('Segment #$i blocked: Restricted App');
+            return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+          }
+          _launchApp(_apps[_selectedIndex], asGuest: asGuest);
+        }
+        executed++;
+      } else if (act == 'vol' || act == 'vol_up' || act == 'vol_down' || act == 'vol_mute') {
+        if (asGuest && !cfg.allowVolume) {
+          _triggerPermissionDenied('Segment #$i blocked: Volume disabled');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+        final op = act == 'vol' ? (seg['op'] ?? 'vol_up').toString().toLowerCase() : act;
+        if (const {'vol_up', 'vol_down', 'vol_mute'}.contains(op)) {
+          _handleVolumeAction(op);
+          executed++;
+        } else {
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Invalid volume op at segment #$i'};
+        }
+      } else if (act == 'home') {
+        await _bringCastidoHome();
+        executed++;
+      } else if (act == 'back') {
+        await _handleOsBackAction(asGuest: asGuest);
+        executed++;
+      } else if (act == 'type') {
+        if (asGuest && !cfg.allowKeyboard) {
+          _triggerPermissionDenied('Segment #$i blocked: Keyboard disabled');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+        final text = (seg['text'] ?? '').toString().replaceAll(RegExp(r'[^a-zA-Z0-9 .,\-_@?!]'), '');
+        if (_engineMode == 'eval' && mounted) {
+          setState(() => _evalSearchQuery = text);
+        } else if (text.isNotEmpty) {
+          final safe = await CastidoIsolationManager.isActiveX11WindowSafeForGuestInput();
+          if (!safe && asGuest) {
+            _triggerPermissionDenied('Segment #$i blocked: Protected Window Typing');
+            return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+          }
+          if (safe || !asGuest) {
+            await Process.run('xdotool', ['type', '--clearmodifiers', '--', text]);
+          }
+        }
+        executed++;
+      } else if (act == 'launch_app') {
+        final targetName = (seg['name'] ?? '').toString().toLowerCase().trim();
+        final match = _apps.cast<Map<String, dynamic>?>().firstWhere(
+              (a) => (a?['name'] ?? '').toString().toLowerCase() == targetName,
+              orElse: () => null,
+            );
+        if (match == null) {
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'App not found at segment #$i'};
+        }
+        final cmd = (match['cmd'] ?? '').toString();
+        if (asGuest && cmd.isNotEmpty && !CastidoIsolationManager.isCommandAllowedForGuest(cmd)) {
+          _triggerPermissionDenied('Segment #$i blocked: Restricted App "$targetName"');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+        _launchApp(match, asGuest: asGuest);
+        executed++;
+      } else if (!asGuest && const {'debug', 'reload', 'reboot', 'power_off', 'cmd'}.contains(act)) {
+        if (act == 'cmd') {
+          final cmd = (seg['command'] ?? '').toString();
+          if (!CastidoSecurityGuard.isShellCommandSafe(cmd)) {
+            _triggerPermissionDenied('Segment #$i blocked by SecurityGuard (Destructive Cmd)');
+            return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Blocked by SecurityGuard at segment #$i'};
+          }
+          _safeRunShell(cmd);
+        } else {
+          _handleOverlayAction({'action': act});
+        }
+        executed++;
+      } else {
+        _triggerPermissionDenied('Segment #$i blocked: "$act" is restricted!');
+        return {
+          'ok': false,
+          'executedCount': executed,
+          'blockedAtSegment': i,
+          'error': 'Permission Denied at segment #$i ($act)',
+        };
+      }
+    }
+    return {'ok': true, 'executedCount': executed};
+  }
+
   bool _isRecentGuestPointer() {
     return DateTime.now().difference(_lastGuestPointerAt).inMilliseconds < 700;
   }
@@ -1692,6 +1970,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
+    _lastScreenSize = size;
     final selectedApp = _apps.isNotEmpty ? _apps[_selectedIndex] : null;
     final String activeBgImg = _manualWallpaperPath.isNotEmpty ? _manualWallpaperPath : _bgImageUrl;
     _scheduleRenderedBgSample(activeBgImg);
@@ -1708,11 +1987,15 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     );
 
     return Scaffold(
-      body: KeyboardListener(
+      body: Listener(
+        onPointerHover: (_) => _revealNavBar(),
+        onPointerDown: (_) => _revealNavBar(),
+        child: KeyboardListener(
         focusNode: _focusNode,
         autofocus: true,
         onKeyEvent: (KeyEvent event) {
             if (event is! KeyDownEvent && event is! KeyRepeatEvent) return;
+            _revealNavBar();
 
             if (_showDebugConsole) {
               if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
@@ -1951,6 +2234,8 @@ _requestOpenConsole(tab: 'guest');
 
               // Protected AS-INVENTIONS Vault HUD (Unified Rendered Pixel + WCAG Contrast)
               _buildProtectedLogoHud(size),
+              if (_navBarEnabled && !_showDebugConsole && !_showBootSplash) _buildAutoHideNavPill(size),
+              if (_showRecentWindows && !_showDebugConsole) _buildRecentWindowsOverlay(),
               if (_showVolumeOsd) _buildVolumeOsd(),
               if (_permissionDeniedMsg != null) _buildPermissionDeniedOsd(),
               if (_showGuestQrPopup && !_showDebugConsole)
@@ -2168,6 +2453,172 @@ _requestOpenConsole(tab: 'guest');
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildAutoHideNavPill(Size size) {
+    Alignment align = Alignment.bottomCenter;
+    EdgeInsets pad = const EdgeInsets.only(bottom: 18);
+    switch (_navBarAnchor) {
+      case 'bottom-left':
+        align = Alignment.bottomLeft;
+        pad = const EdgeInsets.only(left: 24, bottom: 18);
+        break;
+      case 'bottom-right':
+        align = Alignment.bottomRight;
+        pad = const EdgeInsets.only(right: 24, bottom: 18);
+        break;
+      case 'top-center':
+        align = Alignment.topCenter;
+        pad = const EdgeInsets.only(top: 18);
+        break;
+      case 'bottom-center':
+      default:
+        align = Alignment.bottomCenter;
+        pad = const EdgeInsets.only(bottom: 18);
+        break;
+    }
+
+    Widget navBtn(IconData icon, String tip, VoidCallback onTap, {Color? tint}) {
+      return Tooltip(
+        message: tip,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () {
+            _revealNavBar();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Icon(icon, size: 20, color: tint ?? Colors.white.withOpacity(0.9)),
+          ),
+        ),
+      );
+    }
+
+    return Positioned.fill(
+      child: Align(
+        alignment: align,
+        child: Padding(
+          padding: pad,
+          child: IgnorePointer(
+            ignoring: !_navBarVisible,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 350),
+              opacity: _navBarVisible ? 1.0 : 0.0,
+              child: MouseRegion(
+                onEnter: (_) => _revealNavBar(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _navBarColor,
+                    borderRadius: BorderRadius.circular(_navBarShape == 'rounded' ? 12 : 28),
+                    border: Border.all(color: _accentColor.withOpacity(0.45), width: 1.2),
+                    boxShadow: [
+                      BoxShadow(color: Colors.black.withOpacity(0.45), blurRadius: 18),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      navBtn(Icons.arrow_back_rounded, 'Back', () => _handleOsBackAction(asGuest: _isRecentGuestPointer())),
+                      navBtn(Icons.home_rounded, 'Castido Home', _bringCastidoHome, tint: _accentColor),
+                      navBtn(Icons.layers_rounded, 'Recent Apps', _openRecentSwitcher),
+                      Container(width: 1, height: 18, color: Colors.white12, margin: const EdgeInsets.symmetric(horizontal: 4)),
+                      navBtn(
+                        Icons.qr_code_2_rounded,
+                        'Admin Console / QR (Admin Only)',
+                        () {
+                          if (_isRecentGuestPointer()) {
+                            _triggerPermissionDenied('Admin Console & QR Locked for Guest Touchpad');
+                            return;
+                          }
+                          _requestOpenConsole(tab: 'guest');
+                        },
+                        tint: const Color(0xFF38EF7D),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRecentWindowsOverlay() {
+    return Positioned.fill(
+      child: GestureDetector(
+        onTap: () => setState(() => _showRecentWindows = false),
+        child: Container(
+          color: Colors.black.withOpacity(0.55),
+          child: Center(
+            child: Container(
+              width: 420,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0B1120),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: _accentColor.withOpacity(0.6)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.layers_rounded, color: _accentColor, size: 20),
+                          const SizedBox(width: 8),
+                          const Text('RECENT & ACTIVE WINDOWS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 1.1)),
+                        ],
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 18),
+                        onPressed: () => setState(() => _showRecentWindows = false),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (_recentWindows.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('No external windows detected.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 240),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: _recentWindows.length,
+                        itemBuilder: (_, idx) {
+                          final w = _recentWindows[idx];
+                          final id = w['id'] ?? '';
+                          final title = w['title'] ?? 'Window';
+                          return ListTile(
+                            dense: true,
+                            leading: Icon(Icons.window_rounded, color: _accentColor, size: 18),
+                            title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
+                            onTap: () async {
+                              setState(() => _showRecentWindows = false);
+                              if (id.isNotEmpty) {
+                                await Process.run('wmctrl', ['-i', '-a', id]);
+                              }
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
