@@ -1458,6 +1458,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     // Include safe interactive Theme Overlays (Search bars, Buttons, Cards)
     for (int j = 0; j < _overlays.length; j++) {
       final ov = _overlays[j];
+      final String? sp = ov['showIfPref']?.toString();
+      if (sp != null && sp.isNotEmpty && _userPrefs[sp] != true) continue;
+      final String? snp = ov['showIfNotPref']?.toString();
+      if (snp != null && snp.isNotEmpty && _userPrefs[snp] == true) continue;
       final type = (ov['type'] ?? 'text').toString();
       if (type == 'divider' || type == 'line') continue;
       final act = (ov['action'] ?? '').toString().toLowerCase();
@@ -1640,6 +1644,99 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         }
         _launchApp(match, asGuest: asGuest);
         executed++;
+      } else if (act == 'delay' || act == 'wait') {
+        final ms = ((seg['ms'] as num?)?.toInt() ?? 500).clamp(0, 10000);
+        await Future.delayed(Duration(milliseconds: ms));
+        executed++;
+      } else if (act == 'osd' || act == 'notify') {
+        final msg = (seg['message'] ?? seg['text'] ?? '').toString().replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '').trim();
+        if (msg.isNotEmpty) {
+          _notify(msg.length > 80 ? msg.substring(0, 80) : msg);
+        }
+        executed++;
+      } else if (act == 'set_pref') {
+        final key = (seg['key'] ?? '').toString().trim();
+        if (key.isEmpty || key.startsWith('_sys_') || !RegExp(r'^[a-zA-Z0-9_.-]{1,48}$').hasMatch(key)) {
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Invalid pref key at segment #$i'};
+        }
+        final val = seg['value'];
+        if (mounted) {
+          setState(() => _userPrefs[key] = val);
+        } else {
+          _userPrefs[key] = val;
+        }
+        await CastidoThemeVault.saveUserPrefs(_activeThemeId, _userPrefs);
+        executed++;
+      } else if (act == 'key') {
+        if (asGuest && !cfg.allowKeyboard) {
+          _triggerPermissionDenied('Segment #$i blocked: Keyboard disabled for guests');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+        final keyName = (seg['key'] ?? '').toString().trim();
+        const guestSafeKeys = {
+          'Return', 'Escape', 'space', 'Left', 'Right', 'Up', 'Down',
+          'Tab', 'BackSpace', 'Home', 'End', 'Prior', 'Next',
+        };
+        if (asGuest && !guestSafeKeys.contains(keyName)) {
+          _triggerPermissionDenied('Segment #$i blocked: Key "$keyName" restricted for guests');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+        if (!RegExp(r'^[a-zA-Z0-9_+-]{1,32}$').hasMatch(keyName)) {
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Invalid key at segment #$i'};
+        }
+        final winInfo = await CastidoIsolationManager.classifyActiveX11WindowWithId();
+        if (asGuest && (winInfo['status'] == 'blocked' || winInfo['status'] != 'media')) {
+          _triggerPermissionDenied('Segment #$i blocked: Key Restricted Outside Media Window');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+        if (winInfo['winId'] != null && asGuest) {
+          await Process.run('xdotool', ['key', '--window', winInfo['winId']!, keyName]);
+        } else {
+          await Process.run('xdotool', ['key', '--clearmodifiers', keyName]);
+        }
+        executed++;
+      } else if (act == 'open_url' || act == 'open_media') {
+        final rawApp = (seg['app'] ?? (act == 'open_media' ? 'mpv' : 'chromium')).toString().toLowerCase().trim();
+        const allowedApps = {'mpv', 'vlc', 'chromium', 'chromium-browser', 'google-chrome', 'brave-browser', 'firefox'};
+        if (!allowedApps.contains(rawApp)) {
+          _triggerPermissionDenied('Segment #$i blocked: App "$rawApp" not allowed');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+        final rawTarget = (seg['url'] ?? seg['source'] ?? '').toString().trim();
+        if (rawTarget.isEmpty) {
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Missing url/source at segment #$i'};
+        }
+        String resolvedTarget = '';
+        if (RegExp(r'^https?://[a-zA-Z0-9\-._~:/?#\[\]@!$&()*+,;=%]+$').hasMatch(rawTarget)) {
+          resolvedTarget = rawTarget;
+        } else if (act == 'open_media' && !rawTarget.contains('..') && !rawTarget.contains("'") && !rawTarget.contains('"')) {
+          resolvedTarget = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, rawTarget);
+        } else {
+          _triggerPermissionDenied('Segment #$i blocked: Unsafe URL/source');
+          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+        }
+        final int? w = (seg['width'] as num?)?.round().clamp(160, 3840);
+        final int? h = (seg['height'] as num?)?.round().clamp(120, 2160);
+        final bool fs = seg['fullscreen'] == true;
+        final bool kiosk = seg['kiosk'] == true;
+
+        String cmdStr;
+        if (rawApp == 'mpv') {
+          final geom = (w != null && h != null) ? '--geometry=${w}x${h} ' : '';
+          final fsFlag = fs ? '--fs ' : '';
+          cmdStr = 'mpv $fsFlag$geom"$resolvedTarget"';
+        } else if (rawApp == 'vlc') {
+          final fsFlag = fs ? '--fullscreen ' : '';
+          cmdStr = 'vlc $fsFlag"$resolvedTarget"';
+        } else {
+          final kioskFlag = (kiosk || fs) ? '--kiosk ' : '';
+          cmdStr = '$rawApp $kioskFlag"$resolvedTarget"';
+          if (w != null && h != null && !kiosk && !fs && rawApp != 'firefox') {
+            cmdStr = '$rawApp --app="$resolvedTarget" --window-size=$w,$h';
+          }
+        }
+        _safeRunShell(cmdStr, pauseMedia: true, asGuest: asGuest);
+        executed++;
       } else if (act == 'click' || act == 'tap') {
         if (asGuest && !cfg.allowTouchpad) {
           _triggerPermissionDenied('Segment #$i blocked: Touchpad disabled for guests');
@@ -1649,36 +1746,50 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         final ry = (seg['ry'] as num?)?.toDouble();
         final btn = ((seg['button'] as num?)?.toInt() ?? 1) == 3 ? 3 : 1;
         final dbl = seg['double'] == true;
+        final target = (seg['target'] ?? 'active').toString().toLowerCase();
 
         final winInfo = await CastidoIsolationManager.classifyActiveX11WindowWithId();
         final winClass = winInfo['status'] ?? 'blocked';
         final targetWinId = winInfo['winId'];
 
-        if (winClass == 'blocked') {
-          _triggerPermissionDenied('Segment #$i blocked: Protected Window Click');
-          return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
-        }
-
-        if (rx != null && ry != null) {
-          if (winClass != 'media' || targetWinId == null) {
+        // Strict window isolation applies to GUESTS only — ADMIN is never artificially blocked!
+        if (asGuest) {
+          if (winClass == 'blocked' || (target == 'media' && winClass != 'media')) {
+            _triggerPermissionDenied('Segment #$i blocked: Protected Window Click');
+            return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
+          }
+          if (rx != null && ry != null && (winClass != 'media' || targetWinId == null)) {
             _triggerPermissionDenied('Segment #$i blocked: Coordinate Click Locked Outside Safe Media Window');
             return {'ok': false, 'executedCount': executed, 'blockedAtSegment': i, 'error': 'Permission Denied at segment #$i'};
           }
+        }
+
+        if (rx != null && ry != null) {
           final clRx = rx.clamp(0.0, 1.0);
           final clRy = ry.clamp(0.0, 1.0);
           final absX = (clRx * _lastScreenSize.width).round();
           final absY = (clRy * _lastScreenSize.height).round();
-          await Process.run('xdotool', [
-            'mousemove', '--sync', '$absX', '$absY',
-            'click', '--window', targetWinId,
-            if (dbl) ...['--repeat', '2'],
-            '$btn',
-          ]);
+          if (asGuest && targetWinId != null) {
+            await Process.run('xdotool', [
+              'mousemove', '--sync', '$absX', '$absY',
+              'click', '--window', targetWinId,
+              if (dbl) ...['--repeat', '2'],
+              '$btn',
+            ]);
+          } else {
+            // Admin click (supports desktop / active window / any coordinate directly)
+            await Process.run('xdotool', [
+              'mousemove', '--sync', '$absX', '$absY',
+              'click',
+              if (dbl) ...['--repeat', '2'],
+              '$btn',
+            ]);
+          }
         } else {
           if (winClass == 'media' && targetWinId != null) {
             await Process.run('xdotool', ['click', '--window', targetWinId, if (dbl) ...['--repeat', '2'], '$btn']);
-          } else if (winClass == 'castido') {
-            _lastGuestPointerAt = DateTime.now();
+          } else {
+            if (asGuest && winClass == 'castido') _lastGuestPointerAt = DateTime.now();
             await Process.run('xdotool', ['click', if (dbl) ...['--repeat', '2'], '$btn']);
           }
         }
@@ -1943,6 +2054,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   }
 
   Widget _buildGenericOverlay(Map<String, dynamic> overlay, Size size) {
+    final String? showIfPref = overlay['showIfPref']?.toString();
+    if (showIfPref != null && showIfPref.isNotEmpty && _userPrefs[showIfPref] != true) {
+      return const SizedBox.shrink();
+    }
+    final String? showIfNotPref = overlay['showIfNotPref']?.toString();
+    if (showIfNotPref != null && showIfNotPref.isNotEmpty && _userPrefs[showIfNotPref] == true) {
+      return const SizedBox.shrink();
+    }
     final String type = overlay['type'] ?? 'text';
     final pos = overlay['position'] ?? {'x': '50%', 'y': '50%'};
     final double posX = _parseCoordinate(pos['x'], size.width);

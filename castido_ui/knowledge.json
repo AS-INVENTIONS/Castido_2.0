@@ -58,6 +58,58 @@
         "double": false
       },
       "desc": "Safely click normalized coordinate (0.0..1.0) inside verified media/kiosk window"
+    },
+    {
+      "action": "delay",
+      "params": {
+        "ms": 1000
+      },
+      "desc": "Bounded wait (0..10000ms) between steps"
+    },
+    {
+      "action": "open_url",
+      "params": {
+        "url": "https://...",
+        "app": "chromium|firefox|mpv|vlc",
+        "width": 1280,
+        "height": 720,
+        "kiosk": false,
+        "fullscreen": false
+      },
+      "desc": "Open deep-link URL in chosen app with optional resolution/window mode"
+    },
+    {
+      "action": "open_media",
+      "params": {
+        "source": "videos/demo.mp4",
+        "app": "mpv|vlc",
+        "width": 960,
+        "height": 540,
+        "fullscreen": false
+      },
+      "desc": "Open theme media or URL in chosen player with exact geometry"
+    },
+    {
+      "action": "set_pref",
+      "params": {
+        "key": "demo_seen",
+        "value": true
+      },
+      "desc": "Persist theme state key/value in userPrefs (pairs with showIfPref/showIfNotPref)"
+    },
+    {
+      "action": "key",
+      "params": {
+        "key": "Return|Escape|space|Left|Right|Up|Down|Tab"
+      },
+      "desc": "Send safe navigation/media keystroke (restricted to media window for guests)"
+    },
+    {
+      "action": "osd",
+      "params": {
+        "message": "Done!"
+      },
+      "desc": "Show short toast notification on TV"
     }
   ],
   "adminOnlyActions": [
