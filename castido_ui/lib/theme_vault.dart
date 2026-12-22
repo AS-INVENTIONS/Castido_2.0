@@ -50,7 +50,11 @@ class CastidoThemeVault {
       final candidate = '$baseDir${Platform.pathSeparator}$clean';
       if (File(candidate).existsSync()) return candidate;
     }
-    return resolveCastidoPath(clean);
+    final resolved = resolveCastidoPath(clean);
+    if (File(resolved).existsSync()) return resolved;
+    // Preserve bundled Flutter asset keys (e.g. assets/images/wallpaper.png)
+    if (clean.startsWith('assets/')) return clean;
+    return resolved;
   }
 
   static String getPreviewSavePath(String themeId, String themeBaseDir, bool isBuiltIn) {

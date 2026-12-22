@@ -27,6 +27,7 @@ class CastidoDebugConsole extends StatefulWidget {
   final String? lastError;
   final Color accentColor;
   final String activeWallpaperPath;
+  final bool isDefaultWallpaperLocked;
   final String wallpaperFit;
   final double wallpaperAlignX;
   final double wallpaperAlignY;
@@ -75,6 +76,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.lastError,
     required this.accentColor,
     required this.activeWallpaperPath,
+    this.isDefaultWallpaperLocked = false,
     required this.wallpaperFit,
     required this.wallpaperAlignX,
     required this.wallpaperAlignY,
@@ -1861,9 +1863,44 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
           decoration: BoxDecoration(
             color: const Color(0xFF131D33),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white10),
+            border: Border.all(
+              color: widget.isDefaultWallpaperLocked
+                  ? Colors.amber.withOpacity(0.55)
+                  : Colors.white10,
+            ),
           ),
-          child: Row(
+          child: widget.isDefaultWallpaperLocked
+              ? Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.amber.withOpacity(0.5)),
+                      ),
+                      child: const Icon(Icons.lock_rounded, color: Colors.amber, size: 22),
+                    ),
+                    const SizedBox(width: 14),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Default UI Wallpaper is Fixed & Locked',
+                            style: TextStyle(color: Colors.amber, fontSize: 13, fontWeight: FontWeight.w800),
+                          ),
+                          SizedBox(height: 3),
+                          Text(
+                            'Built-in wallpaper (assets/images/wallpaper.png) cannot be changed, cropped, or cleared. Switch to a Custom Theme to customize wallpaper.',
+                            style: TextStyle(color: Colors.white60, fontSize: 11.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
             children: [
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(

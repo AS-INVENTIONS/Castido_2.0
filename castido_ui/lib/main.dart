@@ -147,6 +147,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   Map<String, dynamic>? _externalLayoutMap;
   DateTime _externalLayoutSyncedAt = DateTime.fromMillisecondsSinceEpoch(0);
   final CastidoFastPointer _fastPointer = CastidoFastPointer();
+  static const String _defaultFixedWallpaperAsset = 'assets/images/wallpaper.png';
+  bool get _isDefaultWallpaperLocked =>
+      _activeThemeId == 'default' || _activeThemeId == 'builtin:asos_default.json';
   String _wallpaperFit = "cover";
   double _wallpaperAlignX = 0.0;
   double _wallpaperAlignY = 0.0;
@@ -214,7 +217,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   void _startDevServer() {
     _devServer = CastidoDevServer(
       port: 2026,
-      getActiveThemeInfo: () => {'baseDir': _activeThemeBaseDir, 'guestPage': _activeGuestPage},
+      getActiveThemeInfo: () => {'baseDir': _activeThemeBaseDir, 'guestPage': _activeGuestPage, 'wallpaperLocked': _isDefaultWallpaperLocked ? 'true' : 'false'},
       getStatus: () => {
         'status': 'ok',
         'mode': _engineMode,
@@ -244,6 +247,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       },
       onApplyWallpaperUrl: (url) async => await _applyWallpaperFromInput(url),
       onUploadWallpaperBytes: (bytes) async {
+        if (_isDefaultWallpaperLocked) {
+          _notify("Default UI Wallpaper is Fixed & Locked!");
+          return;
+        }
         final wpPath = resolveCastidoPath('cached_wallpaper.jpg');
         await File(wpPath).writeAsBytes(bytes);
         setState(() => _manualWallpaperPath = wpPath);
@@ -337,6 +344,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   }
 
   Future<void> _applyWallpaperFromInput(String input) async {
+    if (_isDefaultWallpaperLocked) {
+      _notify("Default UI Wallpaper is Fixed & Locked!");
+      return;
+    }
     if (input.startsWith('http')) {
       _notify("Downloading Wallpaper...");
       await _autoCacheOfflineWallpaper(input);
@@ -431,6 +442,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
             } else {
               _gradientColors = [];
             }
+          }
+
+          if (_isDefaultWallpaperLocked) {
+            _bgImageUrl = _defaultFixedWallpaperAsset;
           }
 
           _overlays = data['overlays'] != null
@@ -867,33 +882,40 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   }
 
   Widget _buildWallpaperLayer(String activeBgImg) {
-    if (activeBgImg.isEmpty) return const SizedBox.shrink();
-    final BoxFit fit = _wallpaperFit == 'contain'
-        ? BoxFit.contain
-        : (_wallpaperFit == 'fill' ? BoxFit.fill : BoxFit.cover);
-    final Alignment align = Alignment(_wallpaperAlignX, _wallpaperAlignY);
+    final bool locked = _isDefaultWallpaperLocked;
+    final String resolvedImg = locked ? _defaultFixedWallpaperAsset : activeBgImg;
+    if (resolvedImg.isEmpty) return const SizedBox.shrink();
+    final BoxFit fit = locked
+        ? BoxFit.cover
+        : (_wallpaperFit == 'contain'
+            ? BoxFit.contain
+            : (_wallpaperFit == 'fill' ? BoxFit.fill : BoxFit.cover));
+    final Alignment align = locked
+        ? Alignment.center
+        : Alignment(_wallpaperAlignX, _wallpaperAlignY);
+    final double zoom = locked ? 1.0 : _wallpaperZoom;
     Widget imgWidget;
-    if (activeBgImg.startsWith('http')) {
+    if (resolvedImg.startsWith('http')) {
       imgWidget = Image.network(
-        activeBgImg,
+        resolvedImg,
         fit: fit,
         alignment: align,
         width: double.infinity,
         height: double.infinity,
         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
       );
-    } else if (activeBgImg.startsWith('assets/') || !File(activeBgImg).existsSync()) {
+    } else if (resolvedImg.startsWith('assets/') || !File(resolvedImg).existsSync()) {
       imgWidget = Image.asset(
-        activeBgImg,
+        resolvedImg,
         fit: fit,
         alignment: align,
         width: double.infinity,
         height: double.infinity,
         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
       );
-    } else if (File(activeBgImg).existsSync()) {
+    } else if (File(resolvedImg).existsSync()) {
       imgWidget = Image.file(
-        File(activeBgImg),
+        File(resolvedImg),
         fit: fit,
         alignment: align,
         width: double.infinity,
@@ -906,7 +928,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     return Positioned.fill(
       child: ClipRect(
         child: Transform.scale(
-          scale: _wallpaperZoom,
+          scale: zoom,
           alignment: align,
           child: imgWidget,
         ),
@@ -2575,7 +2597,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     final size = MediaQuery.of(context).size;
     _lastScreenSize = size;
     final selectedApp = _apps.isNotEmpty ? _apps[_selectedIndex] : null;
-    final String activeBgImg = _manualWallpaperPath.isNotEmpty ? _manualWallpaperPath : _bgImageUrl;
+    final String activeBgImg = _isDefaultWallpaperLocked ? _defaultFixedWallpaperAsset : (_manualWallpaperPath.isNotEmpty ? _manualWallpaperPath : _bgImageUrl);
     _scheduleRenderedBgSample(activeBgImg);
 
     final BoxDecoration backgroundDecoration = BoxDecoration(
@@ -2915,6 +2937,7 @@ _requestOpenConsole(tab: 'guest');
                   lastError: _lastJsonError,
                   accentColor: _accentColor,
                   activeWallpaperPath: activeBgImg,
+                  isDefaultWallpaperLocked: _isDefaultWallpaperLocked,
                   wallpaperFit: _wallpaperFit,
                   wallpaperAlignX: _wallpaperAlignX,
                   wallpaperAlignY: _wallpaperAlignY,
@@ -2963,6 +2986,10 @@ _requestOpenConsole(tab: 'guest');
                   },
                   onSetWallpaperUrl: (url) => _applyWallpaperFromInput(url),
                   onUpdateWallpaperAdjust: (fit, ax, ay, zoom) async {
+                    if (_isDefaultWallpaperLocked) {
+                      _notify("Default UI Wallpaper is Fixed & Locked!");
+                      return;
+                    }
                     setState(() {
                       _wallpaperFit = fit;
                       _wallpaperAlignX = ax;
@@ -2973,6 +3000,10 @@ _requestOpenConsole(tab: 'guest');
                     _notify("Wallpaper Position Saved!");
                   },
                   onClearWallpaper: () async {
+                    if (_isDefaultWallpaperLocked) {
+                      _notify("Default UI Wallpaper is Fixed & Locked!");
+                      return;
+                    }
                     setState(() {
                       _manualWallpaperPath = '';
                       _bgImageUrl = '';

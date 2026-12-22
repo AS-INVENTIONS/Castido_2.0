@@ -650,6 +650,9 @@ class CastidoDevServer {
         if (!guestManager.isTokenValid(tok) || !guestManager.config.allowWallpaper) {
           res.statusCode = HttpStatus.forbidden;
           res.write(jsonEncode({'ok': false, 'error': 'Wallpaper disabled for guests'}));
+        } else if (getActiveThemeInfo()['wallpaperLocked'] == 'true') {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Default UI wallpaper is fixed and locked'}));
         } else {
           final body = await utf8.decoder.bind(req).join();
           final data = jsonDecode(body);
@@ -862,6 +865,9 @@ class CastidoDevServer {
         res.headers.contentType = ContentType.json;
         if (!_isAdminAuthorized(req)) {
           await _sendForbiddenAdmin(res);
+        } else if (getActiveThemeInfo()['wallpaperLocked'] == 'true') {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Default UI wallpaper is fixed and locked'}));
         } else {
           final body = await utf8.decoder.bind(req).join();
           final data = jsonDecode(body);
@@ -872,6 +878,9 @@ class CastidoDevServer {
         res.headers.contentType = ContentType.json;
         if (!_isAdminAuthorized(req)) {
           await _sendForbiddenAdmin(res);
+        } else if (getActiveThemeInfo()['wallpaperLocked'] == 'true') {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Default UI wallpaper is fixed and locked'}));
         } else {
           final bytes = await req.fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
           await onUploadWallpaperBytes(bytes);
