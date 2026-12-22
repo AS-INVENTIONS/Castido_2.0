@@ -521,7 +521,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 final String regType = reg['type'] ?? 'apt';
                 final String regColor = reg['color'] ?? '';
                 final String resolvedPath = _autoResolveBrandIcon(regName, regIcon, regCmd);
-                return {
+                return <String, dynamic>{
                   'ref': refId,
                   'type': regType,
                   'name': regName,
@@ -549,7 +549,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               final String safePkg = CastidoAppsManager.sanitizePackageName(rawPkg) ??
                   (CastidoAppsManager.sanitizePackageName(rawName.split(' ').first) ?? '');
               final String appType = (app['type'] ?? 'apt').toString().trim().toLowerCase();
-              return {
+              return <String, dynamic>{
                 'ref': '',
                 'type': appType,
                 'name': rawName,
@@ -559,7 +559,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 'color': _parseColor(app['color'], fallback: _accentColor),
                 'cmd': rawCmd,
               };
-            }).toList();
+            }).cast<Map<String, dynamic>>().toList();
           }
 
           final appsCfg = CastidoAppsManager.loadConfigSync();
@@ -2517,7 +2517,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         lowerP.endsWith('.webp');
     if (!okExt) return null;
     final f = File(iconPath);
-    if (!await f.exists()) return null;
+    if (!await f.exists() || await f.length() == 0) return null;
 
     final clampedOp = opacity.clamp(0.05, 1.0);
     final cleanTint = tintHex.replaceAll('#', '').trim().toUpperCase();
@@ -2566,36 +2566,64 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   }
 
   String _autoResolveBrandIcon(String name, String iconHint, String cmd) {
-    final direct = CastidoAppsManager.resolveIcon(iconHint);
-    if (direct != null) return direct;
+    // 1. Prefer valid non-empty bundled Castido OS icon for explicit hint
+    final cleanHint = iconHint.trim().toLowerCase();
+    if (cleanHint.isNotEmpty) {
+      final bundledHint = _resolveBundledAssetPath('assets/icons/$cleanHint.png');
+      if (bundledHint.isNotEmpty && File(bundledHint).existsSync() && File(bundledHint).lengthSync() > 0) {
+        return bundledHint;
+      }
+      final direct = CastidoAppsManager.resolveIcon(iconHint);
+      if (direct != null && File(direct).existsSync() && File(direct).lengthSync() > 0) {
+        return direct;
+      }
+    }
 
+    // 2. Match specific app/brand names BEFORE generic browser binaries (chromium/firefox)
+    final nameLower = name.toLowerCase();
     final lower = '$name $cmd'.toLowerCase();
     final List<String> guesses = [];
-    if (lower.contains('chromium') || lower.contains('browser') || lower.contains('youtube') || lower.contains('short')) {
-      guesses.addAll(['youtube', 'chromium', 'chromium-browser', 'google-chrome', 'firefox']);
+    if (nameLower.contains('youtube') || lower.contains('youtube.com')) {
+      guesses.add('youtube');
+    } else if (nameLower.contains('facebook') || lower.contains('facebook.com')) {
+      guesses.add('facebook');
+    } else if (nameLower.contains('instagram') || lower.contains('instagram.com')) {
+      guesses.add('instagram');
+    } else if (nameLower.contains('whatsapp') || lower.contains('whatsapp.com')) {
+      guesses.add('whatsapp');
+    } else if (nameLower.contains('telegram')) {
+      guesses.addAll(['telegram', 'telegram-desktop']);
+    } else if (nameLower.contains('quran') || lower.contains('quran.com')) {
+      guesses.add('quran');
+    } else if (nameLower.contains('maps') || lower.contains('openstreetmap.org')) {
+      guesses.add('maps');
+    } else if (nameLower.contains('browser') || lower.contains('chromium')) {
+      guesses.addAll(['browser', 'chromium', 'chromium-browser', 'google-chrome', 'firefox']);
     } else if (lower.contains('firefox')) {
       guesses.add('firefox');
     } else if (lower.contains('vlc')) {
-      guesses.add('vlc');
-    } else if (lower.contains('mpv') || lower.contains('media') || lower.contains('music')) {
-      guesses.addAll(['mpv', 'vlc', 'applications-multimedia']);
-    } else if (lower.contains('kodi')) {
-      guesses.add('kodi');
-    } else if (lower.contains('terminal')) {
-      guesses.addAll(['utilities-terminal', 'xfce4-terminal', 'org.gnome.Terminal', 'xterm-color']);
-    } else if (lower.contains('setting')) {
-      guesses.addAll(['preferences-system', 'preferences-system-notifications', 'xfce4-settings', 'org.gnome.Settings']);
-    } else if (lower.contains('file')) {
-      guesses.addAll(['system-file-manager', 'thunar', 'folder', 'org.gnome.Nautilus']);
+      guesses.addAll(['vlc', 'media']);
+    } else if (lower.contains('mpv') || nameLower.contains('media') || nameLower.contains('music')) {
+      guesses.addAll(['media', 'mpv', 'vlc', 'applications-multimedia']);
+    } else if (nameLower.contains('terminal')) {
+      guesses.addAll(['terminal', 'utilities-terminal', 'xfce4-terminal', 'org.gnome.Terminal', 'xterm-color']);
+    } else if (nameLower.contains('setting')) {
+      guesses.addAll(['settings', 'preferences-system', 'xfce4-settings', 'org.gnome.Settings']);
+    } else if (nameLower.contains('file')) {
+      guesses.addAll(['files', 'system-file-manager', 'thunar', 'folder', 'org.gnome.Nautilus']);
     }
     final firstBin = cmd.trim().split(RegExp(r'\s+')).first.split('/').last;
     if (firstBin.isNotEmpty) guesses.add(firstBin);
 
     for (final g in guesses) {
-      final p = CastidoAppsManager.resolveIcon(g);
-      if (p != null) return p;
       final bundled = _resolveBundledAssetPath('assets/icons/$g.png');
-      if (bundled.isNotEmpty && File(bundled).existsSync()) return bundled;
+      if (bundled.isNotEmpty && File(bundled).existsSync() && File(bundled).lengthSync() > 0) {
+        return bundled;
+      }
+      final p = CastidoAppsManager.resolveIcon(g);
+      if (p != null && File(p).existsSync() && File(p).lengthSync() > 0) {
+        return p;
+      }
     }
     return '';
   }

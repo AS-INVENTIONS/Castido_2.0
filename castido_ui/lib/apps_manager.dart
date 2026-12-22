@@ -76,7 +76,7 @@ class CastidoAppsManager {
     },
     'facebook': {
       'name': 'Facebook',
-      'icon': 'browser',
+      'icon': 'facebook',
       'color': '#1877F2',
       'type': 'webapp',
       'package': 'chromium',
@@ -84,7 +84,7 @@ class CastidoAppsManager {
     },
     'instagram': {
       'name': 'Instagram',
-      'icon': 'browser',
+      'icon': 'instagram',
       'color': '#E1306C',
       'type': 'webapp',
       'package': 'chromium',
@@ -92,7 +92,7 @@ class CastidoAppsManager {
     },
     'whatsapp': {
       'name': 'WhatsApp',
-      'icon': 'browser',
+      'icon': 'whatsapp',
       'color': '#25D366',
       'type': 'webapp',
       'package': 'chromium',
@@ -100,7 +100,7 @@ class CastidoAppsManager {
     },
     'telegram': {
       'name': 'Telegram',
-      'icon': 'apps',
+      'icon': 'telegram',
       'color': '#229ED9',
       'type': 'apt',
       'package': 'telegram-desktop',
@@ -108,7 +108,7 @@ class CastidoAppsManager {
     },
     'quran': {
       'name': 'Quran',
-      'icon': 'browser',
+      'icon': 'quran',
       'color': '#10B981',
       'type': 'webapp',
       'package': 'chromium',
@@ -116,7 +116,7 @@ class CastidoAppsManager {
     },
     'maps': {
       'name': 'Maps',
-      'icon': 'browser',
+      'icon': 'maps',
       'color': '#34D399',
       'type': 'webapp',
       'package': 'chromium',
