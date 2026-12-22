@@ -130,7 +130,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   bool _showStoreSubTab = false;
   late double _bootVol;
   final TextEditingController _batchCtrl = TextEditingController(
-    text: '[{"action":"nav","dir":"right"},{"action":"vol","op":"vol_up"},{"action":"click","rx":0.5,"ry":0.5},{"action":"home"}]',
+    text: '[{"action":"nav","dir":"right"},{"action":"vol","op":"vol_up"},{"action":"osd","message":"Batch Engine OK!"},{"action":"home"}]',
   );
   String? _batchTestResult;
   bool _batchTestOk = true;
@@ -1475,6 +1475,32 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     );
   }
 
+  Future<void> _confirmPowerAction(String action, String label, Color color) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0B1120),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: color.withOpacity(0.7)),
+        ),
+        title: Text('$label Castido OS?', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        content: Text('Are you sure you want to $label this system now?', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: Colors.white60))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: color, foregroundColor: Colors.black),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      widget.onSystemAction(action);
+    }
+  }
+
   Widget _buildConsoleTab() {
     final bool hasWp = widget.activeWallpaperPath.isNotEmpty || _wallpaperCtrl.text.trim().isNotEmpty;
     return Column(
@@ -1550,7 +1576,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               _toolButton(Icons.volume_down_rounded, 'Vol -', () => widget.onSystemAction('vol_down')),
               _toolButton(Icons.volume_off_rounded, 'Mute', () => widget.onSystemAction('vol_mute')),
               _toolButton(Icons.volume_up_rounded, 'Vol +', () => widget.onSystemAction('vol_up')),
-              _toolButton(Icons.restart_alt_rounded, 'Reboot', () => widget.onSystemAction('reboot')),
+              _toolButton(Icons.restart_alt_rounded, 'Reboot', () => _confirmPowerAction('reboot', 'Reboot', Colors.amber)),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.redAccent.withOpacity(0.18),
@@ -1558,7 +1584,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   side: const BorderSide(color: Colors.redAccent),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
-                onPressed: () => widget.onSystemAction('power_off'),
+                onPressed: () => _confirmPowerAction('power_off', 'Power Off', Colors.redAccent),
                 icon: const Icon(Icons.power_settings_new_rounded, size: 18),
                 label: const Text('Power Off'),
               ),
