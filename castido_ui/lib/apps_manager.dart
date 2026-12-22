@@ -38,6 +38,129 @@ class CastidoAppsConfig {
 
 class CastidoAppsManager {
   static String? pendingAptPrefill;
+
+  /// Ethical, multi-purpose Built-in OS App Registry (NO movie-only / haram defaults).
+  /// Theme designers can simply write {"ref": "youtube"} without bundling icons or package names.
+  static const Map<String, Map<String, String>> builtInRegistry = {
+    'youtube': {
+      'name': 'YouTube',
+      'icon': 'youtube',
+      'color': '#FF334B',
+      'type': 'webapp',
+      'package': 'chromium',
+      'command': 'chromium --kiosk https://youtube.com/tv || firefox https://youtube.com',
+    },
+    'browser': {
+      'name': 'Browser',
+      'icon': 'browser',
+      'color': '#38BDF8',
+      'type': 'apt',
+      'package': 'chromium',
+      'command': 'chromium --kiosk https://google.com || firefox https://google.com',
+    },
+    'media': {
+      'name': 'Media',
+      'icon': 'media',
+      'color': '#B388FF',
+      'type': 'apt',
+      'package': 'vlc',
+      'command': 'mpv || vlc',
+    },
+    'files': {
+      'name': 'Files',
+      'icon': 'files',
+      'color': '#38EF7D',
+      'type': 'apt',
+      'package': 'thunar',
+      'command': 'thunar || nemo || nautilus || pcmanfm || dolphin || xdg-open "\$HOME"',
+    },
+    'facebook': {
+      'name': 'Facebook',
+      'icon': 'browser',
+      'color': '#1877F2',
+      'type': 'webapp',
+      'package': 'chromium',
+      'command': 'chromium --kiosk https://www.facebook.com || firefox https://www.facebook.com',
+    },
+    'instagram': {
+      'name': 'Instagram',
+      'icon': 'browser',
+      'color': '#E1306C',
+      'type': 'webapp',
+      'package': 'chromium',
+      'command': 'chromium --kiosk https://www.instagram.com || firefox https://www.instagram.com',
+    },
+    'whatsapp': {
+      'name': 'WhatsApp',
+      'icon': 'browser',
+      'color': '#25D366',
+      'type': 'webapp',
+      'package': 'chromium',
+      'command': 'chromium --kiosk https://web.whatsapp.com || firefox https://web.whatsapp.com',
+    },
+    'telegram': {
+      'name': 'Telegram',
+      'icon': 'apps',
+      'color': '#229ED9',
+      'type': 'apt',
+      'package': 'telegram-desktop',
+      'command': 'telegram-desktop',
+    },
+    'quran': {
+      'name': 'Quran',
+      'icon': 'browser',
+      'color': '#10B981',
+      'type': 'webapp',
+      'package': 'chromium',
+      'command': 'chromium --kiosk https://quran.com || firefox https://quran.com',
+    },
+    'maps': {
+      'name': 'Maps',
+      'icon': 'browser',
+      'color': '#34D399',
+      'type': 'webapp',
+      'package': 'chromium',
+      'command': 'chromium --kiosk https://www.openstreetmap.org || firefox https://www.openstreetmap.org',
+    },
+    'settings': {
+      'name': 'Settings',
+      'icon': 'settings',
+      'color': '#FFD166',
+      'type': 'builtin',
+      'package': '',
+      'command': '__OPEN_SETTINGS__',
+    },
+    'apps': {
+      'name': 'Apps',
+      'icon': 'apps',
+      'color': '#00A3FF',
+      'type': 'builtin',
+      'package': '',
+      'command': '__OPEN_APPS__',
+    },
+    'terminal': {
+      'name': 'Terminal',
+      'icon': 'terminal',
+      'color': '#00F5D4',
+      'type': 'apt',
+      'package': 'xfce4-terminal',
+      'command': 'xfce4-terminal || x-terminal-emulator || gnome-terminal || alacritty || xterm',
+    },
+  };
+
+  static Map<String, String>? resolveRegistryRef(String rawRef) {
+    final key = rawRef.trim().toLowerCase();
+    if (key.isEmpty) return null;
+    return builtInRegistry[key];
+  }
+
+  static String? sanitizePackageName(String raw) {
+    final clean = raw.trim().toLowerCase();
+    if (RegExp(r'^[a-z0-9][a-z0-9+.-]{1,63}$').hasMatch(clean)) {
+      return clean;
+    }
+    return null;
+  }
   static const Set<String> protectedCorePackages = {
     'systemd',
     'systemd-sysv',

@@ -43,40 +43,25 @@
   ],
   "apps": [
     {
-      "name": "YouTube",
-      "icon": "youtube",
-      "color": "#FF334B",
-      "command": "chromium --kiosk https://youtube.com/tv || firefox https://youtube.com"
+      "ref": "youtube"
     },
     {
-      "name": "Browser",
-      "icon": "browser",
-      "color": "#38BDF8",
-      "command": "chromium --kiosk https://google.com || firefox https://google.com"
+      "ref": "browser"
     },
     {
-      "name": "Media",
-      "icon": "media",
-      "color": "#B388FF",
-      "command": "mpv || vlc"
+      "ref": "media"
     },
     {
-      "name": "Files",
-      "icon": "files",
-      "color": "#38EF7D",
-      "command": "thunar || nemo || nautilus || pcmanfm || dolphin || xdg-open \"$HOME\""
+      "ref": "files"
     },
     {
-      "name": "Terminal",
-      "icon": "terminal",
-      "color": "#00F5D4",
-      "command": "xfce4-terminal || x-terminal-emulator || gnome-terminal || alacritty || xterm"
+      "ref": "facebook"
     },
     {
-      "name": "Settings",
-      "icon": "settings",
-      "color": "#FFD166",
-      "command": "__OPEN_SETTINGS__"
+      "ref": "instagram"
+    },
+    {
+      "ref": "settings"
     }
   ]
 }

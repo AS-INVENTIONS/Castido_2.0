@@ -508,27 +508,56 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           }
 
           if (data['apps'] != null) {
-            _apps = (data['apps'] as List).map((app) {
-              final rawImg = (app['iconImage'] ?? app['iconPath'] ?? '').toString().trim();
+            _apps = (data['apps'] as List).whereType<Map>().map((app) {
+              final String refId = (app['ref'] ?? '').toString().trim().toLowerCase();
+              final Map<String, String>? reg = CastidoAppsManager.resolveRegistryRef(refId);
+
+              // Anti-spoofing rule: built-in "ref" always uses OS Registry canonical metadata!
+              if (reg != null) {
+                final String regName = reg['name'] ?? refId;
+                final String regIcon = reg['icon'] ?? 'apps';
+                final String regCmd = reg['command'] ?? '';
+                final String regPkg = reg['package'] ?? '';
+                final String regType = reg['type'] ?? 'apt';
+                final String regColor = reg['color'] ?? '';
+                final String resolvedPath = _autoResolveBrandIcon(regName, regIcon, regCmd);
+                return {
+                  'ref': refId,
+                  'type': regType,
+                  'name': regName,
+                  'icon': regIcon,
+                  'iconPath': resolvedPath,
+                  'package': regPkg,
+                  'color': _parseColor(regColor, fallback: _accentColor),
+                  'cmd': regCmd,
+                };
+              }
+
+              final String rawName = (app['name'] ?? 'App').toString();
+              final String rawIcon = (app['icon'] ?? 'play').toString();
+              final String rawCmd = (app['command'] ?? '').toString();
+              final String rawImg = (app['iconImage'] ?? app['iconPath'] ?? '').toString().trim();
               String resolvedPath = '';
               if (rawImg.startsWith('http://') || rawImg.startsWith('https://')) {
                 resolvedPath = rawImg;
               } else if (rawImg.isNotEmpty) {
                 resolvedPath = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, rawImg);
               } else {
-                resolvedPath = _autoResolveBrandIcon(
-                  (app['name'] ?? '').toString(),
-                  (app['icon'] ?? '').toString(),
-                  (app['command'] ?? '').toString(),
-                );
+                resolvedPath = _autoResolveBrandIcon(rawName, rawIcon, rawCmd);
               }
+              final String rawPkg = (app['packageName'] ?? app['package'] ?? '').toString().trim();
+              final String safePkg = CastidoAppsManager.sanitizePackageName(rawPkg) ??
+                  (CastidoAppsManager.sanitizePackageName(rawName.split(' ').first) ?? '');
+              final String appType = (app['type'] ?? 'apt').toString().trim().toLowerCase();
               return {
-                'name': app['name'] ?? 'App',
-                'icon': app['icon'] ?? 'play',
+                'ref': '',
+                'type': appType,
+                'name': rawName,
+                'icon': rawIcon,
                 'iconPath': resolvedPath,
-                'package': (app['package'] ?? app['name'] ?? '').toString().toLowerCase().trim(),
+                'package': safePkg,
                 'color': _parseColor(app['color'], fallback: _accentColor),
-                'cmd': app['command'] ?? '',
+                'cmd': rawCmd,
               };
             }).toList();
           }
@@ -2163,12 +2192,25 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
 
     if (cmd.isNotEmpty) {
-      // Smart App-Install Rule: If app is not installed, pre-fill package in App Store!
+      // Smart App-Install Rule: If app is not installed, pre-fill validated package in App Store!
       if (!cmd.startsWith('http') && !_isCommandInstalled(cmd)) {
-        final pkg = (app['package'] ?? app['name'] ?? '').toString().toLowerCase().split(' ').first;
-        CastidoAppsManager.pendingAptPrefill = pkg;
-        CastidoLogger.warn('App not installed: ${app['name']}, pre-filling apt with: $pkg');
-        _notify("${app['name']} is not installed. Opening App Store...");
+        final String appType = (app['type'] ?? 'apt').toString().toLowerCase();
+        final String rawCandidate = appType == 'webapp'
+            ? ((app['package'] ?? '').toString().trim().isNotEmpty
+                ? app['package'].toString()
+                : 'chromium')
+            : (app['package'] ?? app['name'] ?? '').toString().split(' ').first;
+        final String? safePkg = CastidoAppsManager.sanitizePackageName(rawCandidate);
+        if (safePkg != null) {
+          CastidoAppsManager.pendingAptPrefill = safePkg;
+          CastidoLogger.warn('App not installed: ${app['name']}, pre-filling apt with: $safePkg');
+          _notify(appType == 'webapp'
+              ? "${app['name']} needs a browser ($safePkg). Opening App Store..."
+              : "${app['name']} is not installed. Opening App Store...");
+        } else {
+          CastidoLogger.warn('Invalid package name rejected for ${app['name']}: $rawCandidate');
+          _notify("${app['name']} is not installed. Enter package name in Apps tab.");
+        }
         _requestOpenConsole(tab: 'apps');
         return;
       }
