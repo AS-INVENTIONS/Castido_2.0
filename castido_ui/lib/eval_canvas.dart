@@ -91,6 +91,9 @@ class _CastidoEvalCanvasState extends State<CastidoEvalCanvas> with WidgetsBindi
 
       final runtime = Runtime.ofProgram(program);
       runtime.addPlugin(flutterEvalPlugin);
+      // Scoped strictly to Castido's local loopback icon bridge (external internet stays 100% blocked!)
+      runtime.grant(NetworkPermission.url('http://127.0.0.1:2026/api/app_icon'));
+      runtime.grant(NetworkPermission.url('http://127.0.0.1:2026'));
 
       CastidoLogger.success('Eval: Script compiled & running.');
       setState(() {

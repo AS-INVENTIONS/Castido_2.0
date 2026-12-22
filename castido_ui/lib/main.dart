@@ -2892,8 +2892,19 @@ _requestOpenConsole(tab: 'guest');
                     }
                   },
                   onDeleteTheme: (entry) async {
+                    final wasActive = (entry.id == _activeThemeId);
                     final ok = await CastidoThemeVault.deleteTheme(entry);
-                    _notify(ok ? "Theme Uninstalled!" : "Cannot delete built-in theme");
+                    if (ok && wasActive) {
+                      final fallback = CastidoThemeVault.scanAll()
+                          .cast<CastidoThemeEntry?>()
+                          .firstWhere((e) => e?.isBuiltIn == true, orElse: () => null);
+                      if (fallback != null) {
+                        await _activateVaultOrPresetEntry(fallback, closeConsole: false);
+                      }
+                      _notify("Active Theme Uninstalled — switched to default!");
+                    } else {
+                      _notify(ok ? "Theme Uninstalled!" : "Cannot delete built-in theme");
+                    }
                   },
                   onSetWallpaperUrl: (url) => _applyWallpaperFromInput(url),
                   onUpdateWallpaperAdjust: (fit, ax, ay, zoom) async {

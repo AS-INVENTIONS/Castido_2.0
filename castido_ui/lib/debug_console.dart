@@ -603,7 +603,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                               ],
                             ),
                           ),
-                          if (!entry.isBuiltIn && !isActive)
+                          if (!entry.isBuiltIn)
                             IconButton(
                               tooltip: 'Uninstall Theme',
                               onPressed: () async {
