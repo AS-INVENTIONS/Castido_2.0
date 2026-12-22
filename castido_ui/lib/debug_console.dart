@@ -796,6 +796,56 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   );
                 }
 
+                if (type == 'button') {
+                  final String btnText = (item['buttonText'] ?? 'Run').toString();
+                  final bool isDanger = item['danger'] == true;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                        ),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isDanger ? Colors.redAccent.withOpacity(0.18) : widget.accentColor,
+                            foregroundColor: isDanger ? Colors.redAccent : Colors.black,
+                            side: isDanger ? const BorderSide(color: Colors.redAccent) : null,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          ),
+                          onPressed: () async {
+                            final act = (item['action'] ?? '').toString().toLowerCase();
+                            if (act == 'reset_prefix') {
+                              final prefix = (item['prefix'] ?? '').toString();
+                              if (prefix.isNotEmpty) {
+                                final keys = widget.userPrefs.keys.where((k) => k.startsWith(prefix)).toList();
+                                for (final k in keys) {
+                                  widget.onUpdateCustomPref(k, 0);
+                                }
+                              }
+                            } else if (act == 'batch' && item['segments'] is List) {
+                              await widget.onTestBatch(item['segments'] as List, false);
+                            } else if (key.isNotEmpty) {
+                              widget.onUpdateCustomPref(key, DateTime.now().millisecondsSinceEpoch);
+                            }
+                            if (mounted) {
+                              ScaffoldMessenger.of(context)
+                                ..clearSnackBars()
+                                ..showSnackBar(SnackBar(
+                                  backgroundColor: const Color(0xFF0F172A),
+                                  content: Text('$label — Done!', style: TextStyle(color: widget.accentColor)),
+                                ));
+                            }
+                          },
+                          icon: Icon(isDanger ? Icons.restart_alt_rounded : Icons.bolt_rounded, size: 16),
+                          label: Text(btnText, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
                 final bool bVal = currentVal == true;
                 return SwitchListTile(
                   activeColor: widget.accentColor,
