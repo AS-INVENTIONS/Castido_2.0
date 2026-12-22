@@ -621,9 +621,26 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     Process.start('bash', ['-c', prepared], mode: ProcessStartMode.detached);
   }
 
-  void _handleOverlayAction(Map<String, dynamic> overlay) {
+  void _handleOverlayAction(Map<String, dynamic> overlay, {bool asGuest = false}) {
     final action = overlay['action']?.toString().toLowerCase();
     final cmd = overlay['command'] ?? overlay['cmd'];
+
+    if (action == 'batch') {
+      dynamic rawSegs = overlay['segments'] ?? cmd;
+      List<dynamic>? segs;
+      if (rawSegs is List) {
+        segs = rawSegs;
+      } else if (rawSegs is String && rawSegs.trim().startsWith('[')) {
+        try {
+          final decoded = jsonDecode(rawSegs);
+          if (decoded is List) segs = decoded;
+        } catch (_) {}
+      }
+      if (segs != null) {
+        _executeActionBatch(segs, asGuest);
+      }
+      return;
+    }
 
     if (action != null && action.startsWith('guest_dpad_')) {
       final dir = action.substring('guest_dpad_'.length);
@@ -1918,6 +1935,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               final fromGuest = _isRecentGuestPointer();
               final act = overlay['action']?.toString().toLowerCase() ?? '';
               final cmdStr = (overlay['command'] ?? overlay['cmd'] ?? '').toString();
+              if (act == 'batch') {
+                _handleOverlayAction({'action': 'batch', 'segments': overlay['segments'] ?? overlay['command'] ?? overlay['cmd']}, asGuest: fromGuest);
+                return;
+              }
               if (fromGuest) {
                 if (const {'debug', 'reload', 'reboot', 'power_off'}.contains(act) ||
                     (cmdStr.isNotEmpty && !CastidoIsolationManager.isCommandAllowedForGuest(cmdStr))) {
@@ -2137,7 +2158,7 @@ _requestOpenConsole(tab: 'guest');
                     onSearchChanged: (q) => setState(() => _evalSearchQuery = q),
                     onSelectedIndexChanged: (idx) => setState(() => _evalSelectedIndex = idx),
                     onBridgeTrigger: (action, payload) {
-                      _handleOverlayAction({'action': action, 'command': payload});
+                      _handleOverlayAction({'action': action, 'command': payload}, asGuest: _isRecentGuestPointer());
                     },
                     onEvalError: (err) {
                       setState(() => _lastJsonError = err);
@@ -2311,8 +2332,7 @@ _requestOpenConsole(tab: 'guest');
                   themeAudioMuted: _themeAudioMuted,
                   themeVideoPaused: _themeVideoPaused,
                   bootSoundVolume: _bootSoundVolume,
-                  kioskAdShield: _kioskAdShield,
-                  kioskShortsAutoScroll: _kioskShortsAutoScroll,
+
                   themeSettingsSchema: _themeSettingsSchema,
                   userPrefs: _userPrefs,
                   onClose: () {
@@ -2430,24 +2450,7 @@ _requestOpenConsole(tab: 'guest');
                       _audioEngine.playStartupSound(chime, volume: _bootSoundVolume);
                     }
                   },
-                  onToggleKioskAdShield: (v) async {
-                    setState(() => _kioskAdShield = v);
-                    await _saveOsConfig();
-                    CastidoKioskTools.syncExtensionFiles(
-                      adShield: _kioskAdShield,
-                      shortsAutoScroll: _kioskShortsAutoScroll,
-                    );
-                    _notify(v ? "Kiosk Ad-Shield Enabled!" : "Kiosk Ad-Shield Disabled");
-                  },
-                  onToggleKioskShortsAutoScroll: (v) async {
-                    setState(() => _kioskShortsAutoScroll = v);
-                    await _saveOsConfig();
-                    CastidoKioskTools.syncExtensionFiles(
-                      adShield: _kioskAdShield,
-                      shortsAutoScroll: _kioskShortsAutoScroll,
-                    );
-                    _notify(v ? "Shorts Auto-Scroll Enabled!" : "Shorts Auto-Scroll Disabled");
-                  },
+                  onTestBatch: (segs, asGuest) => _executeActionBatch(segs, asGuest),
                 ),
               if (_showBootSplash) _buildBootSplashOverlay(size),
             ],

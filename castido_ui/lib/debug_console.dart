@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -12,7 +13,6 @@ import 'qr_showcase.dart';
 import 'guest_manager.dart';
 import 'profile_manager.dart';
 import 'apps_manager.dart';
-import 'kiosk_tools.dart';
 import 'isolation_manager.dart';
 
 class CastidoDebugConsole extends StatefulWidget {
@@ -37,8 +37,7 @@ class CastidoDebugConsole extends StatefulWidget {
   final bool themeAudioMuted;
   final bool themeVideoPaused;
   final double bootSoundVolume;
-  final bool kioskAdShield;
-  final bool kioskShortsAutoScroll;
+  final Future<Map<String, dynamic>> Function(List<dynamic> segments, bool asGuest) onTestBatch;
   final List<Map<String, dynamic>> themeSettingsSchema;
   final Map<String, dynamic> userPrefs;
   final VoidCallback onClose;
@@ -61,8 +60,7 @@ class CastidoDebugConsole extends StatefulWidget {
   final VoidCallback onAppsChanged;
   final ValueChanged<double> onBootSoundVolumeChanged;
   final VoidCallback onTestBootSound;
-  final ValueChanged<bool> onToggleKioskAdShield;
-  final ValueChanged<bool> onToggleKioskShortsAutoScroll;
+
 
   const CastidoDebugConsole({
     super.key,
@@ -87,8 +85,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.themeAudioMuted,
     required this.themeVideoPaused,
     required this.bootSoundVolume,
-    required this.kioskAdShield,
-    required this.kioskShortsAutoScroll,
+
     required this.themeSettingsSchema,
     required this.userPrefs,
     required this.onClose,
@@ -111,8 +108,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.onAppsChanged,
     required this.onBootSoundVolumeChanged,
     required this.onTestBootSound,
-    required this.onToggleKioskAdShield,
-    required this.onToggleKioskShortsAutoScroll,
+    required this.onTestBatch,
   });
 
   @override
@@ -133,9 +129,11 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   bool _installing = false;
   bool _showStoreSubTab = false;
   late double _bootVol;
-  late bool _adShield;
-  late bool _shortsAuto;
-  late CastidoKioskBrowserInfo _kioskBrowser;
+  final TextEditingController _batchCtrl = TextEditingController(
+    text: '[{"action":"nav","dir":"right"},{"action":"vol","op":"vol_up"},{"action":"home"},{"action":"reload"}]',
+  );
+  String? _batchTestResult;
+  bool _batchTestOk = true;
   late CastidoIsolationStatus _isolationStatus;
 
   @override
@@ -143,9 +141,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     super.initState();
     _activeTab = widget.initialTab;
     _bootVol = widget.bootSoundVolume.clamp(0.0, 1.0);
-    _adShield = widget.kioskAdShield;
-    _shortsAuto = widget.kioskShortsAutoScroll;
-    _kioskBrowser = CastidoKioskTools.detectBrowser();
+
     _isolationStatus = CastidoIsolationManager.inspectSync();
     _wallpaperCtrl.text = widget.activeWallpaperPath;
     _wifiSsidCtrl.text = widget.guestManager.config.wifiSsid;
@@ -165,6 +161,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
     _wifiSsidCtrl.dispose();
     _wifiPassCtrl.dispose();
     _adminPwCtrl.dispose();
+    _batchCtrl.dispose();
     _pairCountdownTimer?.cancel();
     _logScrollCtrl.dispose();
     super.dispose();
@@ -1668,74 +1665,113 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
         ),
         const SizedBox(height: 18),
 
-        // Smart TV Kiosk Tools Card
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text('SMART TV KIOSK TOOLS', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2)),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: (_kioskBrowser.isChromiumFamily
-                        ? const Color(0xFF38EF7D)
-                        : (_kioskBrowser.executable != null ? Colors.amber : Colors.redAccent))
-                    .withOpacity(0.15),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: (_kioskBrowser.isChromiumFamily
-                          ? const Color(0xFF38EF7D)
-                          : (_kioskBrowser.executable != null ? Colors.amber : Colors.redAccent))
-                      .withOpacity(0.6),
-                ),
-              ),
-              child: Text(
-                _kioskBrowser.displayName,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.bold,
-                  color: _kioskBrowser.isChromiumFamily
-                      ? const Color(0xFF38EF7D)
-                      : (_kioskBrowser.executable != null ? Colors.amber : Colors.redAccent),
-                ),
-              ),
-            ),
-          ],
-        ),
+        // Automation / Voice Segment Batch Gate Tester
+        const Text('AUTOMATION & SEGMENT BATCH TESTER', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.2)),
         const SizedBox(height: 8),
         Container(
           width: double.infinity,
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: const Color(0xFF131D33),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: Colors.white10),
           ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SwitchListTile(
-                dense: true,
-                activeColor: widget.accentColor,
-                secondary: Icon(Icons.shield_rounded, color: _adShield ? const Color(0xFF38EF7D) : Colors.white38, size: 20),
-                title: const Text('Kiosk Smart Ad-Skipper & Mute Assist', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                subtitle: const Text('ToS-safe: auto-clicks Skip Ad & mutes during ads in Chromium Kiosk (no network block)', style: TextStyle(color: Colors.white38, fontSize: 11)),
-                value: _adShield,
-                onChanged: (v) {
-                  setState(() => _adShield = v);
-                  widget.onToggleKioskAdShield(v);
-                },
+              TextField(
+                controller: _batchCtrl,
+                maxLines: 2,
+                style: const TextStyle(color: Colors.white, fontSize: 11.5, fontFamily: 'monospace'),
+                decoration: InputDecoration(
+                  hintText: '[{"action":"nav","dir":"right"},{"action":"reload"}]',
+                  hintStyle: const TextStyle(color: Colors.white38),
+                  filled: true,
+                  fillColor: const Color(0xFF090F1D),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                ),
               ),
-              const Divider(color: Colors.white10, height: 1),
-              SwitchListTile(
-                dense: true,
-                activeColor: widget.accentColor,
-                secondary: Icon(Icons.swipe_up_rounded, color: _shortsAuto ? widget.accentColor : Colors.white38, size: 20),
-                title: const Text('Shorts & Reels Auto-Scroll', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                subtitle: const Text('Automatically advances to the next Short / Reel when playback finishes', style: TextStyle(color: Colors.white38, fontSize: 11)),
-                value: _shortsAuto,
-                onChanged: (v) {
-                  setState(() => _shortsAuto = v);
-                  widget.onToggleKioskShortsAutoScroll(v);
-                },
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.amber.withOpacity(0.18),
+                      foregroundColor: Colors.amber,
+                      side: const BorderSide(color: Colors.amber),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    onPressed: () async {
+                      try {
+                        final decoded = jsonDecode(_batchCtrl.text.trim());
+                        if (decoded is! List) throw Exception('Expected JSON array');
+                        final res = await widget.onTestBatch(decoded, true);
+                        if (mounted) {
+                          setState(() {
+                            _batchTestOk = res['ok'] == true;
+                            _batchTestResult = _batchTestOk
+                                ? 'GUEST PASS: Executed ${res['executedCount']} segments'
+                                : 'GUEST BLOCKED at segment #${res['blockedAtSegment']} (Executed ${res['executedCount']}): ${res['error']}';
+                          });
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          setState(() {
+                            _batchTestOk = false;
+                            _batchTestResult = 'Invalid JSON: $e';
+                          });
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.shield_outlined, size: 16),
+                    label: const Text('Test as Guest', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: widget.accentColor,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    onPressed: () async {
+                      try {
+                        final decoded = jsonDecode(_batchCtrl.text.trim());
+                        if (decoded is! List) throw Exception('Expected JSON array');
+                        final res = await widget.onTestBatch(decoded, false);
+                        if (mounted) {
+                          setState(() {
+                            _batchTestOk = res['ok'] == true;
+                            _batchTestResult = _batchTestOk
+                                ? 'ADMIN PASS: Executed all ${res['executedCount']} segments'
+                                : 'ADMIN BLOCKED at #${res['blockedAtSegment']}: ${res['error']}';
+                          });
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          setState(() {
+                            _batchTestOk = false;
+                            _batchTestResult = 'Invalid JSON: $e';
+                          });
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.verified_user_rounded, size: 16),
+                    label: const Text('Test as Admin', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                  ),
+                ],
               ),
+              if (_batchTestResult != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _batchTestResult!,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    color: _batchTestOk ? const Color(0xFF38EF7D) : Colors.redAccent,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
