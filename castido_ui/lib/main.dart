@@ -2148,8 +2148,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   }
 
   Widget _buildEvalSearchOverlay() {
+    final double topOffset = (_navBarEnabled && _navBarAnchor.startsWith('top')) ? 86.0 : 22.0;
     return Positioned(
-      top: 20,
+      top: topOffset,
       left: 0,
       right: 0,
       child: Center(
@@ -2635,6 +2636,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
             break;
           }
         }
+      }
+    }
+    if ((iconPath == null || iconPath.isEmpty) && name != null && name.isNotEmpty) {
+      final cleanSys = name.trim().toLowerCase();
+      if (RegExp(r'^wifi_(off|1|2|3|lan)$').hasMatch(cleanSys)) {
+        final sysPath = _resolveBundledAssetPath('assets/icons/$cleanSys.png');
+        if (sysPath.isNotEmpty) iconPath = sysPath;
       }
     }
     if (iconPath == null || iconPath.isEmpty) return null;

@@ -346,58 +346,23 @@ Widget buildUI(
                   padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Container(
-                        width: 3.5,
-                        height: 6,
-                        margin: EdgeInsets.only(right: 2),
-                        decoration: BoxDecoration(
-                          color: wifiSignal < 0
-                              ? Color(0x99EF4444)
-                              : (wifiSignal > 100
-                                  ? Color(0xFF38EF7D)
-                                  : (wifiSignal >= 1 ? Colors.white : Color(0x44FFFFFF))),
-                          borderRadius: BorderRadius.circular(1.5),
+                      Image(
+                        image: NetworkImage(
+                          'http://127.0.0.1:2026/api/app_icon?name=' +
+                              (wifiSignal < 0
+                                  ? 'wifi_off'
+                                  : (wifiSignal > 100
+                                      ? 'wifi_lan'
+                                      : (wifiSignal >= 70
+                                          ? 'wifi_3'
+                                          : (wifiSignal >= 40 ? 'wifi_2' : 'wifi_1')))) +
+                              '&opacity=1.0',
                         ),
-                      ),
-                      Container(
-                        width: 3.5,
-                        height: 10,
-                        margin: EdgeInsets.only(right: 2),
-                        decoration: BoxDecoration(
-                          color: wifiSignal < 0
-                              ? Color(0x44EF4444)
-                              : (wifiSignal > 100
-                                  ? Color(0xFF38EF7D)
-                                  : (wifiSignal >= 25 ? Colors.white : Color(0x44FFFFFF))),
-                          borderRadius: BorderRadius.circular(1.5),
-                        ),
-                      ),
-                      Container(
-                        width: 3.5,
-                        height: 14,
-                        margin: EdgeInsets.only(right: 2),
-                        decoration: BoxDecoration(
-                          color: wifiSignal < 0
-                              ? Color(0x44EF4444)
-                              : (wifiSignal > 100
-                                  ? Color(0xFF38EF7D)
-                                  : (wifiSignal >= 50 ? Colors.white : Color(0x44FFFFFF))),
-                          borderRadius: BorderRadius.circular(1.5),
-                        ),
-                      ),
-                      Container(
-                        width: 3.5,
-                        height: 18,
-                        decoration: BoxDecoration(
-                          color: wifiSignal < 0
-                              ? Color(0x44EF4444)
-                              : (wifiSignal > 100
-                                  ? Color(0xFF38EF7D)
-                                  : (wifiSignal >= 75 ? Colors.white : Color(0x44FFFFFF))),
-                          borderRadius: BorderRadius.circular(1.5),
-                        ),
+                        width: 22,
+                        height: 22,
+                        fit: BoxFit.contain,
                       ),
                       SizedBox(width: 5),
                       Text(
@@ -407,8 +372,8 @@ Widget buildUI(
                         style: TextStyle(
                           color: wifiSignal < 0
                               ? Color(0xCCEF4444)
-                              : (wifiSignal > 100 ? Color(0xFF38EF7D) : Color(0xCCFFFFFF)),
-                          fontSize: 10.5,
+                              : (wifiSignal > 100 ? Color(0xFF38EF7D) : Color(0xDDFFFFFF)),
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
