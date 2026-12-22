@@ -63,12 +63,18 @@ class CastidoKioskTools {
   static String syncExtensionFiles({
     required bool adShield,
     required bool shortsAutoScroll,
+    String toolHookToken = '',
+    int serverPort = 2026,
   }) {
     final bool kernelEnforced = File('/usr/local/bin/castido-guest-exec').existsSync();
-    final String baseDir = kernelEnforced
-        ? (Platform.environment['XDG_RUNTIME_DIR'] ?? '/tmp')
-        : resolveCastidoPath('kiosk_ext');
-    final extDir = Directory(kernelEnforced ? '$baseDir/castido_kiosk_ext' : baseDir);
+    Directory extDir;
+    if (kernelEnforced && Directory('/var/lib/castido/kiosk_ext').existsSync()) {
+      extDir = Directory('/var/lib/castido/kiosk_ext');
+    } else if (kernelEnforced) {
+      extDir = Directory('/tmp/castido_kiosk_ext_shared');
+    } else {
+      extDir = Directory(resolveCastidoPath('kiosk_ext'));
+    }
     if (extDir.existsSync() && FileSystemEntity.isLinkSync(extDir.path)) {
       try { extDir.deleteSync(recursive: false); } catch (_) {}
     }
@@ -76,21 +82,45 @@ class CastidoKioskTools {
       extDir.createSync(recursive: true);
     }
 
-    // ToS-Safe Manifest V3 Extension: NO network request blocking (avoids YouTube anti-adblock freezes).
-    // Uses Smart Auto-Skip Assist + Ad-Mute Assist + Shorts/Reels Auto-Scroll.
+    // ToS-Safe Manifest V3 Extension: Smart Ad-Skipper + Shorts Auto-Scroll + Secure Tool Bus DOM Map Bridge
     final manifest = {
       'manifest_version': 3,
       'name': 'Castido 2.0 Smart TV Kiosk Assist',
-      'version': '1.1.0',
-      'description': 'Smart Ad-Skipper, Mute Assist & Shorts/Reels Auto-Scroll for Castido Kiosk',
+      'version': '1.2.0',
+      'description': 'Smart Ad-Skipper, Shorts Auto-Scroll & Preview DOM Map Bridge',
+      'host_permissions': ['http://127.0.0.1/*'],
+      'background': {'service_worker': 'background.js'},
       'content_scripts': [
         {
-          'matches': ['*://*.youtube.com/*', '*://*.instagram.com/*'],
+          'matches': ['<all_urls>'],
           'js': ['content.js'],
           'run_at': 'document_idle',
         }
       ],
     };
+
+    final safeTok = toolHookToken.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '');
+    final backgroundJs = '''chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.type !== 'CASTIDO_DOM_LAYOUT') return;
+  const tok = '$safeTok';
+  if (!tok) return;
+  fetch('http://127.0.0.1:$serverPort/api/tools/bus', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Castido-Tool-Token': tok
+    },
+    body: JSON.stringify({
+      channel: 'ui.layout_overlay',
+      payload: {
+        source: 'chromium_kiosk',
+        title: msg.title || 'Browser',
+        items: msg.items || []
+      }
+    })
+  }).catch(() => {});
+});
+''';
 
     final contentJs = '''(function () {
   if (window.__castidoKioskLoaded) return;
@@ -230,12 +260,82 @@ class CastidoKioskTools {
       }
     }, 180);
   }
+
+  // 3. Lightweight Browser DOM Preview Map Bridge (No passwords, viewport-only <= 24 items)
+  let lastLayoutSig = '';
+  function collectDomLayout() {
+    if (document.visibilityState !== 'visible') return;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const sel = 'input:not([type="password"]), textarea, [role="searchbox"], button, [role="button"], a[href], ytd-rich-item-renderer, ytlr-tile-renderer';
+    const els = Array.from(document.querySelectorAll(sel));
+    const items = [];
+    for (const el of els) {
+      if (items.length >= 24) break;
+      const r = el.getBoundingClientRect();
+      if (r.width < 24 || r.height < 18) continue;
+      if (r.right < 0 || r.bottom < 0 || r.left > vw || r.top > vh) continue;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') < 0.1) continue;
+
+      const tag = (el.tagName || '').toLowerCase();
+      const role = (el.getAttribute('role') || '').toLowerCase();
+      const rawLabel = el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.innerText || '';
+      const label = rawLabel.replace(/\s+/g, ' ').trim().slice(0, 18);
+      if (!label && tag !== 'input' && tag !== 'textarea') continue;
+
+      let kind = 'link';
+      let color = '#3B82F6';
+      if (tag === 'input' || tag === 'textarea' || role === 'searchbox') {
+        kind = 'input';
+        color = '#00E5FF';
+      } else if (tag === 'ytd-rich-item-renderer' || tag === 'ytlr-tile-renderer') {
+        kind = 'video';
+        color = '#EF4444';
+      } else if (tag === 'button' || role === 'button') {
+        kind = 'button';
+        color = '#38EF7D';
+      }
+
+      const cx = (r.left + r.width / 2) / vw;
+      const cy = (r.top + r.height / 2) / vh;
+      const nw = Math.min(0.85, r.width / vw);
+      const nh = Math.min(0.45, r.height / vh);
+
+      // Skip near-duplicate overlapping elements
+      if (items.some(it => Math.hypot(it.x - cx, it.y - cy) < 0.04)) continue;
+
+      items.push({
+        kind: kind,
+        name: label || 'Search',
+        x: Number(cx.toFixed(4)),
+        y: Number(cy.toFixed(4)),
+        w: Number(nw.toFixed(4)),
+        h: Number(nh.toFixed(4)),
+        size: Number(Math.max(nw, nh).toFixed(4)),
+        shape: 'rounded',
+        color: color,
+        selected: false
+      });
+    }
+    const sig = items.map(i => i.name + '@' + i.x + ',' + i.y).join('|');
+    if (sig !== lastLayoutSig || items.length > 0) {
+      lastLayoutSig = sig;
+      try {
+        chrome.runtime.sendMessage({ type: 'CASTIDO_DOM_LAYOUT', title: document.title || location.hostname, items: items });
+      } catch (_) {}
+    }
+  }
+
+  setInterval(collectDomLayout, 1100);
+  setTimeout(collectDomLayout, 900);
 })();
 ''';
 
     File('${extDir.path}${Platform.pathSeparator}manifest.json').writeAsStringSync(const JsonEncoder.withIndent('  ').convert(manifest));
     final rulesFile = File('${extDir.path}${Platform.pathSeparator}rules.json');
     if (rulesFile.existsSync()) rulesFile.deleteSync();
+    File('${extDir.path}${Platform.pathSeparator}background.js').writeAsStringSync(backgroundJs);
     File('${extDir.path}${Platform.pathSeparator}content.js').writeAsStringSync(contentJs);
     return extDir.path;
   }
@@ -244,6 +344,8 @@ class CastidoKioskTools {
     String rawCmd, {
     required bool adShield,
     required bool shortsAutoScroll,
+    String toolHookToken = '',
+    int serverPort = 2026,
   }) {
     final trimmed = rawCmd.trim();
     if (trimmed.isEmpty) return trimmed;
@@ -274,7 +376,6 @@ class CastidoKioskTools {
       if (!kernelEnforced) {
         Directory(profileDir).createSync(recursive: true);
       }
-      Directory(profileDir).createSync(recursive: true);
 
       final List<String> args = [
         browser.executable!,
@@ -291,12 +392,12 @@ class CastidoKioskTools {
       }
 
       final List<String> extPaths = [];
-      if (adShield || shortsAutoScroll) {
-        extPaths.add(syncExtensionFiles(
-          adShield: adShield,
-          shortsAutoScroll: shortsAutoScroll,
-        ));
-      }
+      extPaths.add(syncExtensionFiles(
+        adShield: adShield,
+        shortsAutoScroll: shortsAutoScroll,
+        toolHookToken: toolHookToken,
+        serverPort: serverPort,
+      ));
       // Inject all enabled Official Tools Store extensions
       extPaths.addAll(CastidoToolsManager.getEnabledKioskExtensionPaths());
 

@@ -52,6 +52,7 @@ class CastidoDevServer {
   final _CastidoRateLimiter _rateLimiter = _CastidoRateLimiter();
   final int port;
   final String adminToken;
+  final String toolHookToken;
   final CastidoGuestManager guestManager;
   final CastidoProfileManager profileManager;
 
@@ -67,12 +68,13 @@ class CastidoDevServer {
   final void Function(int dx, int dy) onGuestMouseFastMove;
   final Map<String, dynamic> Function() getLayoutMap;
   final Future<bool> Function(Map<String, dynamic> data, bool asGuest) onTapMapItem;
-  final void Function(Map<String, dynamic> layout) onExternalLayoutSync;
+  final Future<Map<String, dynamic>> Function(String channel, Map<String, dynamic> payload) onToolBus;
   final Future<Map<String, dynamic>> Function(List<dynamic> segments, bool asGuest) onExecuteBatch;
 
   CastidoDevServer({
     this.port = 2026,
     required this.adminToken,
+    this.toolHookToken = '',
     required this.guestManager,
     required this.profileManager,
     required this.getStatus,
@@ -87,7 +89,7 @@ class CastidoDevServer {
     required this.onGuestMouseFastMove,
     required this.getLayoutMap,
     required this.onTapMapItem,
-    required this.onExternalLayoutSync,
+    required this.onToolBus,
     required this.onExecuteBatch,
   });
 
@@ -405,20 +407,30 @@ class CastidoDevServer {
             await res.addStream(f.openRead());
           }
         }
-      } else if (req.method == 'POST' && path == '/api/kiosk/layout_sync') {
+      } else if (req.method == 'POST' && path == '/api/tools/bus') {
         res.headers.contentType = ContentType.json;
-        if (req.connectionInfo?.remoteAddress.isLoopback != true) {
+        final isLoopback = req.connectionInfo?.remoteAddress.isLoopback == true;
+        final providedTok = req.headers.value('x-castido-tool-token') ?? '';
+        final toolAuthed = isLoopback && toolHookToken.isNotEmpty && providedTok == toolHookToken;
+        if (!toolAuthed && !_isAdminAuthorized(req)) {
           res.statusCode = HttpStatus.forbidden;
-          res.write(jsonEncode({'ok': false, 'error': 'Loopback only'}));
+          CastidoLogger.warn('Security: Unauthorized /api/tools/bus call rejected (403)');
+          res.write(jsonEncode({'ok': false, 'error': 'Tool Hook Token or Admin Auth required'}));
         } else {
           final body = await utf8.decoder.bind(req).join();
-          if (body.length <= 32768) {
+          if (body.length > 65536) {
+            res.statusCode = HttpStatus.requestEntityTooLarge;
+            res.write(jsonEncode({'ok': false, 'error': 'Tool Bus payload too large'}));
+          } else {
             final data = jsonDecode(body);
-            if (data is Map<String, dynamic>) {
-              onExternalLayoutSync(data);
-            }
+            final channel = (data is Map ? (data['channel'] ?? '') : '').toString().trim();
+            final payload = (data is Map && data['payload'] is Map)
+                ? Map<String, dynamic>.from(data['payload'] as Map)
+                : <String, dynamic>{};
+            final result = await onToolBus(channel, payload);
+            if (result['ok'] != true) res.statusCode = HttpStatus.forbidden;
+            res.write(jsonEncode(result));
           }
-          res.write(jsonEncode({'ok': true}));
         }
       } else if (req.method == 'GET' && path == '/api/guest/layout_map') {
         res.headers.contentType = ContentType.json;

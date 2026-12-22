@@ -26,7 +26,9 @@ for grp in sudo adm wheel disk shadow staff plugdev netdev audio input video pul
 done
 
 echo "[2/5] Enforcing Kernel POSIX DAC chmod 700 on Admin & Guest homes..."
-mkdir -p "$CASTIDO_HOME"
+mkdir -p "$CASTIDO_HOME" /var/lib/castido/kiosk_ext
+chown -R "${ADMIN_USER}:${ADMIN_USER}" /var/lib/castido
+chmod 755 /var/lib/castido /var/lib/castido/kiosk_ext
 mkdir -p "/home/${GUEST_USER}/.castido_kiosk_profile" "/home/${GUEST_USER}/.castido_firefox_profile"
 chown -R "${ADMIN_USER}:${ADMIN_USER}" "/home/${ADMIN_USER}"
 chown -R "${GUEST_USER}:${GUEST_USER}" "/home/${GUEST_USER}"

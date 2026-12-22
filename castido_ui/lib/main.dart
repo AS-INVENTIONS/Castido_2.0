@@ -61,6 +61,7 @@ class CastidoHomeScreen extends StatefulWidget {
 
 class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   String _adminToken = "";
+  String _toolHookToken = "";
   late final CastidoGuestManager _guestManager;
   late final CastidoProfileManager _profileManager;
   bool _showGuestQrPopup = false;
@@ -178,6 +179,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   void initState() {
     super.initState();
     _adminToken = _loadOrCreateAdminToken();
+    _toolHookToken = _generateRandomToken(24);
     _guestManager = CastidoGuestManager();
     _profileManager = CastidoProfileManager();
     _profileManager.init().then((_) { if (mounted) setState(() {}); });
@@ -249,6 +251,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         _handleOverlayAction({'action': action, 'command': cmd});
       },
       adminToken: _adminToken,
+      toolHookToken: _toolHookToken,
       guestManager: _guestManager,
       profileManager: _profileManager,
       onActivateInstalledTheme: (entry) async {
@@ -262,13 +265,16 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       },
       getLayoutMap: _buildLayoutMapJson,
       onTapMapItem: _handleTapMapItem,
-      onExternalLayoutSync: (layout) {
-        _externalLayoutMap = layout;
-        _externalLayoutSyncedAt = DateTime.now();
-      },
+      onToolBus: _handleToolBusChannel,
       onExecuteBatch: _executeActionBatch,
     );
     _devServer.start();
+  }
+
+  String _generateRandomToken(int len) {
+    final rnd = math.Random.secure();
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    return List.generate(len, (_) => chars[rnd.nextInt(chars.length)]).join();
   }
 
   String _loadOrCreateAdminToken() {
@@ -617,6 +623,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       cmd,
       adShield: _kioskAdShield,
       shortsAutoScroll: _kioskShortsAutoScroll,
+      toolHookToken: _toolHookToken,
+      serverPort: _devServer.port,
     );
     if (asGuest) {
       prepared = CastidoIsolationManager.wrapCommandForGuestIfProvisioned(prepared);
@@ -881,6 +889,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       CastidoKioskTools.syncExtensionFiles(
         adShield: _kioskAdShield,
         shortsAutoScroll: _kioskShortsAutoScroll,
+        toolHookToken: _toolHookToken,
       );
     } catch (_) {}
   }
@@ -1363,6 +1372,54 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   }
 
   String _colorHex(Color c) => '#${(c.value & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  Future<Map<String, dynamic>> _handleToolBusChannel(String channel, Map<String, dynamic> payload) async {
+    switch (channel) {
+      case 'ui.layout_overlay':
+        final rawItems = payload['items'];
+        if (rawItems is! List) {
+          return {'ok': false, 'error': 'Invalid items list'};
+        }
+        final List<Map<String, dynamic>> cleanItems = [];
+        for (final it in rawItems.take(32)) {
+          if (it is Map) {
+            cleanItems.add(Map<String, dynamic>.from(it));
+          }
+        }
+        _externalLayoutMap = {
+          'source': (payload['source'] ?? 'external_tool').toString(),
+          'title': (payload['title'] ?? 'External App').toString(),
+          'items': cleanItems,
+        };
+        _externalLayoutSyncedAt = DateTime.now();
+        return {'ok': true, 'count': cleanItems.length};
+
+      case 'input.batch':
+        final segs = (payload['segments'] is List) ? payload['segments'] as List : <dynamic>[];
+        // Tool Bus automation always passes through the strict Guest Segment Execution Gate
+        return await _executeActionBatch(segs, true);
+
+      case 'ui.osd':
+        final rawMsg = (payload['message'] ?? '').toString().replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '').trim();
+        final bounded = rawMsg.length > 80 ? rawMsg.substring(0, 80) : rawMsg;
+        if (bounded.isNotEmpty) _notify(bounded);
+        return {'ok': true};
+
+      case 'state.query':
+        final winInfo = await CastidoIsolationManager.classifyActiveX11WindowWithId();
+        return {
+          'ok': true,
+          'mode': _engineMode,
+          'themeName': _themeName,
+          'activeWindowClass': winInfo['status'] ?? 'unknown',
+          'screenWidth': _lastScreenSize.width.round(),
+          'screenHeight': _lastScreenSize.height.round(),
+        };
+
+      default:
+        return {'ok': false, 'error': 'Unknown Tool Bus channel: $channel'};
+    }
+  }
 
   Map<String, dynamic> _buildLayoutMapJson() {
     final sz = _lastScreenSize;
