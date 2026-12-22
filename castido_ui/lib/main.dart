@@ -351,6 +351,17 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   Future<void> _loadExternalJsonTheme() async {
     try {
       final file = File(resolveCastidoPath('theme.json'));
+      if (!await file.exists()) {
+        File? metaSrc;
+        if (_activeThemeId.startsWith('builtin:')) {
+          metaSrc = File(resolveCastidoPath('themes/${_activeThemeId.substring(8)}'));
+        } else if (_activeThemeId.startsWith('vault:') && _activeThemeBaseDir.isNotEmpty) {
+          metaSrc = File('$_activeThemeBaseDir${Platform.pathSeparator}theme.json');
+        }
+        if (metaSrc != null && await metaSrc.exists()) {
+          await file.writeAsString(await metaSrc.readAsString());
+        }
+      }
       if (await file.exists()) {
         final content = await file.readAsString();
         final dynamic data = jsonDecode(content);
@@ -463,9 +474,23 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
           if (data['apps'] != null) {
             _apps = (data['apps'] as List).map((app) {
+              final rawImg = (app['iconImage'] ?? app['iconPath'] ?? '').toString().trim();
+              String resolvedPath = '';
+              if (rawImg.startsWith('http://') || rawImg.startsWith('https://')) {
+                resolvedPath = rawImg;
+              } else if (rawImg.isNotEmpty) {
+                resolvedPath = CastidoThemeVault.resolveThemeAsset(_activeThemeBaseDir, rawImg);
+              } else {
+                resolvedPath = _autoResolveBrandIcon(
+                  (app['name'] ?? '').toString(),
+                  (app['icon'] ?? '').toString(),
+                  (app['command'] ?? '').toString(),
+                );
+              }
               return {
                 'name': app['name'] ?? 'App',
                 'icon': app['icon'] ?? 'play',
+                'iconPath': resolvedPath,
                 'color': _parseColor(app['color'], fallback: _accentColor),
                 'cmd': app['command'] ?? '',
               };
@@ -479,9 +504,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           for (final p in appsCfg.pinnedApps) {
             final pName = (p['name'] ?? '').toString();
             if (pName.isNotEmpty && !_apps.any((a) => a['name'] == pName)) {
+              String pIconPath = (p['iconPath'] ?? '').toString().trim();
+              if (pIconPath.isEmpty || !File(pIconPath).existsSync()) {
+                pIconPath = _autoResolveBrandIcon(pName, (p['icon'] ?? '').toString(), (p['command'] ?? '').toString());
+              }
               _apps.add({
                 'name': pName,
                 'icon': p['icon'] ?? 'apps',
+                'iconPath': pIconPath,
                 'color': _accentColor,
                 'cmd': p['command'] ?? '',
               });
@@ -2277,6 +2307,76 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     );
   }
 
+  String _autoResolveBrandIcon(String name, String iconHint, String cmd) {
+    final direct = CastidoAppsManager.resolveIcon(iconHint);
+    if (direct != null) return direct;
+
+    final lower = '$name $cmd'.toLowerCase();
+    final List<String> guesses = [];
+    if (lower.contains('chromium') || lower.contains('youtube')) {
+      guesses.addAll(['chromium', 'chromium-browser', 'google-chrome', 'firefox']);
+    } else if (lower.contains('firefox')) {
+      guesses.add('firefox');
+    } else if (lower.contains('vlc')) {
+      guesses.add('vlc');
+    } else if (lower.contains('mpv') || lower.contains('media')) {
+      guesses.addAll(['mpv', 'vlc', 'applications-multimedia']);
+    } else if (lower.contains('kodi')) {
+      guesses.add('kodi');
+    } else if (lower.contains('terminal')) {
+      guesses.addAll(['utilities-terminal', 'xfce4-terminal', 'org.gnome.Terminal']);
+    } else if (lower.contains('setting')) {
+      guesses.addAll(['preferences-system', 'org.gnome.Settings']);
+    } else if (lower.contains('file')) {
+      guesses.addAll(['system-file-manager', 'thunar', 'org.gnome.Nautilus']);
+    }
+    final firstBin = cmd.trim().split(RegExp(r'\s+')).first.split('/').last;
+    if (firstBin.isNotEmpty) guesses.add(firstBin);
+
+    for (final g in guesses) {
+      final p = CastidoAppsManager.resolveIcon(g);
+      if (p != null) return p;
+    }
+    return '';
+  }
+
+  Widget _buildAppIconContent(Map<String, dynamic> app, double currentSize) {
+    final String iconPath = (app['iconPath'] ?? '').toString().trim();
+    Widget fallback = Icon(
+      _getIconData(app['icon']),
+      size: currentSize * 0.52,
+      color: Colors.white,
+    );
+    Widget inner;
+    if (iconPath.startsWith('http://') || iconPath.startsWith('https://')) {
+      inner = Image.network(
+        iconPath,
+        width: currentSize * 0.72,
+        height: currentSize * 0.72,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    } else if (iconPath.isNotEmpty && File(iconPath).existsSync()) {
+      inner = Image.file(
+        File(iconPath),
+        width: currentSize * 0.72,
+        height: currentSize * 0.72,
+        cacheWidth: 160,
+        cacheHeight: 160,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    } else {
+      return fallback;
+    }
+    return _cardShape == 'circle'
+        ? ClipOval(child: inner)
+        : ClipRRect(
+            borderRadius: BorderRadius.circular((_cardRadius - 2).clamp(0.0, 99.0)),
+            child: inner,
+          );
+  }
+
   IconData _getIconData(String? iconName) {
     switch (iconName?.toLowerCase()) {
       case 'arrow_upward':
@@ -2515,7 +2615,7 @@ _requestOpenConsole(tab: 'guest');
                             decoration: BoxDecoration(
                               shape: _cardShape == 'circle' ? BoxShape.circle : BoxShape.rectangle,
                               borderRadius: _cardShape == 'circle' ? null : BorderRadius.circular(_cardRadius),
-                              color: _apps[index]['color'],
+                              color: ((_apps[index]['iconPath'] ?? '').toString().isNotEmpty) ? const Color(0xCC0F172A) : _apps[index]['color'],
                               border: Border.all(
                                 color: isSelected ? Colors.white : Colors.transparent,
                                 width: isSelected ? 3.0 : 0.0,
@@ -2531,11 +2631,7 @@ _requestOpenConsole(tab: 'guest');
                                   : [],
                             ),
                             child: Center(
-                              child: Icon(
-                                _getIconData(_apps[index]['icon']),
-                                size: currentSize * 0.52,
-                                color: Colors.white,
-                              ),
+                              child: _buildAppIconContent(_apps[index], currentSize),
                             ),
                           ),
                         ),

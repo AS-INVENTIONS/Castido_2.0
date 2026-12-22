@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:flutter/material.dart';
 
 import 'app_paths.dart';
@@ -87,43 +88,84 @@ class CastidoAppsManager {
     } catch (_) {}
   }
 
-  static String? resolveIcon(String? iconVal) {
+  static final Map<String, String?> _iconCache = {};
+  static List<CastidoInstalledApp>? _cachedApps;
+
+  static void invalidateCache() {
+    _cachedApps = null;
+  }
+
+  static List<CastidoInstalledApp>? get cachedApps => _cachedApps;
+
+  static String? _resolveIconWithCache(String? iconVal, Map<String, String?> cache) {
     if (iconVal == null || iconVal.trim().isEmpty) return null;
     final clean = iconVal.trim();
-    if (clean.startsWith('/') && File(clean).existsSync()) return clean;
+    if (cache.containsKey(clean)) return cache[clean];
+
+    if (clean.startsWith('/')) {
+      final res = File(clean).existsSync() ? clean : null;
+      cache[clean] = res;
+      return res;
+    }
 
     final nameOnly = clean.endsWith('.png') ? clean.substring(0, clean.length - 4) : clean;
-
     final candidates = [
-      '/usr/share/pixmaps/$nameOnly.png',
-      '/usr/share/pixmaps/$nameOnly.xpm',
-      '/usr/share/pixmaps/$clean',
-      '/usr/share/icons/hicolor/48x48/apps/$nameOnly.png',
-      '/usr/share/icons/hicolor/64x64/apps/$nameOnly.png',
       '/usr/share/icons/hicolor/128x128/apps/$nameOnly.png',
+      '/usr/share/icons/hicolor/96x96/apps/$nameOnly.png',
+      '/usr/share/icons/hicolor/64x64/apps/$nameOnly.png',
+      '/usr/share/icons/hicolor/48x48/apps/$nameOnly.png',
       '/usr/share/icons/hicolor/256x256/apps/$nameOnly.png',
+      '/usr/share/pixmaps/$nameOnly.png',
+      '/usr/share/pixmaps/$clean',
       '/usr/share/icons/hicolor/32x32/apps/$nameOnly.png',
     ];
 
     for (final p in candidates) {
-      if (File(p).existsSync()) return p;
-    }
-
-    for (final theme in ['Mint-Y', 'Yaru', 'Adwaita', 'gnome', 'breeze', 'Papirus']) {
-      for (final size in ['48x48', '64x64', '32x32', 'apps']) {
-        final p = '/usr/share/icons/$theme/$size/apps/$nameOnly.png';
-        if (File(p).existsSync()) return p;
-        final p2 = '/usr/share/icons/$theme/$size/$nameOnly.png';
-        if (File(p2).existsSync()) return p2;
+      if (File(p).existsSync()) {
+        cache[clean] = p;
+        return p;
       }
     }
+
+    for (final theme in ['Adwaita', 'Yaru', 'Mint-Y', 'Papirus', 'breeze', 'gnome']) {
+      for (final size in ['64x64', '48x48', '128x128', '32x32', 'apps']) {
+        final p = '/usr/share/icons/$theme/$size/apps/$nameOnly.png';
+        if (File(p).existsSync()) {
+          cache[clean] = p;
+          return p;
+        }
+        final p2 = '/usr/share/icons/$theme/$size/$nameOnly.png';
+        if (File(p2).existsSync()) {
+          cache[clean] = p2;
+          return p2;
+        }
+      }
+    }
+    cache[clean] = null;
     return null;
   }
 
+  static String? resolveIcon(String? iconVal) => _resolveIconWithCache(iconVal, _iconCache);
+
+  static Future<List<CastidoInstalledApp>> scanDesktopAppsAsync({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedApps != null) return _cachedApps!;
+    final home = Platform.environment['HOME'] ?? '';
+    final list = await Isolate.run(() => _scanDesktopAppsWorker(home));
+    _cachedApps = list;
+    return list;
+  }
+
   static List<CastidoInstalledApp> scanDesktopApps() {
+    final home = Platform.environment['HOME'] ?? '';
+    final list = _scanDesktopAppsWorker(home);
+    _cachedApps = list;
+    return list;
+  }
+
+  static List<CastidoInstalledApp> _scanDesktopAppsWorker(String home) {
     final List<CastidoInstalledApp> apps = [];
     final Set<String> seenNames = {};
-    final home = Platform.environment['HOME'] ?? '';
+    final Map<String, String?> localIconCache = {};
     final dirs = [
       if (home.isNotEmpty) Directory('$home/.local/share/applications'),
       Directory('/usr/share/applications'),
@@ -173,7 +215,7 @@ class CastidoAppsManager {
               desktopPath: ent.path,
               categories: cats,
               iconName: iconStr,
-              resolvedIconPath: resolveIcon(iconStr),
+              resolvedIconPath: _resolveIconWithCache(iconStr, localIconCache),
             ));
           } catch (_) {}
         }
@@ -239,12 +281,18 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
     super.dispose();
   }
 
-  void _reload() {
+  void _reload({bool forceRefresh = false}) {
+    final cached = CastidoAppsManager.cachedApps;
     setState(() {
       _cfg = CastidoAppsManager.loadConfigSync();
-      _allApps = CastidoAppsManager.scanDesktopApps();
+      if (cached != null) _allApps = cached;
       _toolsCfg = CastidoToolsManager.loadConfigSync();
     });
+    if (forceRefresh || cached == null) {
+      CastidoAppsManager.scanDesktopAppsAsync(forceRefresh: forceRefresh).then((apps) {
+        if (mounted) setState(() => _allApps = apps);
+      });
+    }
     CastidoToolsManager.fetchCatalog().then((items) {
       if (mounted) setState(() => _storeTools = items);
     });
@@ -258,7 +306,8 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
       _cfg.hiddenFromHome.remove(app.name);
       _cfg.pinnedApps.add({
         'name': app.name,
-        'icon': 'apps',
+        'icon': app.iconName ?? 'apps',
+        'iconPath': app.resolvedIconPath ?? '',
         'command': app.execCmd,
       });
     }
@@ -300,7 +349,8 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
       final res = await Process.run('pkexec', ['waydroid', 'app', 'install', srcPath]);
       if (mounted) {
         setState(() => _busy = false);
-        _reload();
+        CastidoAppsManager.invalidateCache();
+        _reload(forceRefresh: true);
         widget.onAppsChanged();
         _toast(res.exitCode == 0 ? 'Installed Android App (.apk)!' : 'APK install failed/cancelled');
       }
@@ -358,7 +408,8 @@ Categories=Utility;
 
       if (mounted) {
         setState(() => _busy = false);
-        _reload();
+        CastidoAppsManager.invalidateCache();
+        _reload(forceRefresh: true);
         widget.onAppsChanged();
         _toast('Installed & Pinned $appName (.AppImage)!');
       }
@@ -383,7 +434,8 @@ Categories=Utility;
       final res = await Process.run('pkexec', ['apt-get', 'install', '-y', path]);
       if (mounted) {
         setState(() => _busy = false);
-        _reload();
+        CastidoAppsManager.invalidateCache();
+        _reload(forceRefresh: true);
         _toast(res.exitCode == 0 ? 'Installed .deb successfully!' : 'Install failed/cancelled.');
       }
     } catch (e) {
@@ -404,7 +456,8 @@ Categories=Utility;
     if (mounted) {
       setState(() => _busy = false);
       if (res.exitCode == 0) _aptCtrl.clear();
-      _reload();
+      CastidoAppsManager.invalidateCache();
+      _reload(forceRefresh: true);
       _toast(res.exitCode == 0 ? 'Installed $pkg!' : 'Failed to install $pkg');
     }
   }
@@ -442,7 +495,8 @@ Categories=Utility;
     final res = await Process.run('pkexec', ['apt-get', 'remove', '-y', pkg]);
     if (mounted) {
       setState(() => _busy = false);
-      _reload();
+      CastidoAppsManager.invalidateCache();
+      _reload(forceRefresh: true);
       _toast(res.exitCode == 0 ? 'Uninstalled $pkg' : 'Uninstall failed/cancelled');
     }
   }
@@ -669,6 +723,8 @@ Categories=Utility;
                         File(app.resolvedIconPath!),
                         width: 32,
                         height: 32,
+                        cacheWidth: 96,
+                        cacheHeight: 96,
                         fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => CircleAvatar(
                           radius: 16,
@@ -761,6 +817,12 @@ Categories=Utility;
             child: Center(child: CircularProgressIndicator()),
           )
         else
+          if (_allApps.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(28),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2.2)),
+            )
+          else
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
