@@ -1,102 +1,82 @@
 {
   "themeName": "ASOS Castido Default",
-  "accentColor": "#00F5D4",
+  "mode": "eval",
+  "accentColor": "#00A3FF",
+  "scriptFile": "scripts/asos_mimic_wave.dart",
   "background": {
-    "color": "#040711",
-    "gradientColors": [
-      "#040711",
-      "#0B1326",
-      "#050914"
-    ],
-    "direction": "vertical"
+    "color": "#040814",
+    "image": "assets/images/wallpaper.png"
   },
   "logo": {
     "anchor": "top-left",
     "tint": "auto",
-    "opacity": 0.94
+    "opacity": 0.96
   },
   "navBar": {
     "enabled": true,
-    "anchor": "bottom-center",
+    "anchor": "top-center",
     "shape": "pill",
-    "autoHideSeconds": 4,
-    "color": "#CC0B1120"
+    "autoHideSeconds": 3,
+    "color": "#AA071124"
   },
-  "overlays": [
+  "settings": [
     {
-      "type": "clock",
-      "position": {
-        "x": "93%",
-        "y": "6%",
-        "anchor": "right"
-      },
-      "fontSize": 28,
-      "color": "#E2E8F0"
+      "key": "glassOpacity",
+      "label": "Glass Card Opacity",
+      "type": "slider",
+      "min": 0.15,
+      "max": 0.85,
+      "default": 0.36
     },
     {
-      "type": "text",
-      "text": "ASOS CASTIDO MIMIC 2.0",
-      "position": {
-        "x": "50%",
-        "y": "28%",
-        "anchor": "center"
-      },
-      "fontSize": 13,
-      "bold": true,
-      "color": "#00F5D4"
+      "key": "showReflections",
+      "label": "Bottom Mirror Reflections",
+      "type": "toggle",
+      "default": true
+    },
+    {
+      "key": "showTopUtilityBar",
+      "label": "Show Top-Right Utility Bar",
+      "type": "toggle",
+      "default": true
     }
   ],
-  "appsDeck": {
-    "mathCurve": "horizontal",
-    "origin": {
-      "x": "50%",
-      "y": "58%"
-    },
-    "spacing": 128,
-    "focusedScale": 1.38,
-    "unfocusedScale": 0.9,
-    "unfocusedOpacity": 0.8,
-    "cardShape": "rounded",
-    "cardRadius": 20,
-    "cardBg": "transparent",
-    "iconTint": "none"
-  },
   "apps": [
     {
       "name": "YouTube",
-      "icon": "play",
+      "icon": "youtube",
       "color": "#FF334B",
-      "command": "chromium --kiosk https://youtube.com/tv"
+      "command": "chromium --kiosk https://youtube.com/tv || firefox https://youtube.com"
     },
     {
       "name": "Browser",
-      "icon": "web",
+      "icon": "browser",
       "color": "#38BDF8",
-      "command": "chromium --kiosk https://google.com"
+      "command": "chromium --kiosk https://google.com || firefox https://google.com"
     },
     {
       "name": "Media",
-      "icon": "movie",
+      "icon": "media",
       "color": "#B388FF",
-      "command": "mpv"
+      "command": "mpv || vlc"
     },
     {
       "name": "Files",
-      "icon": "apps",
+      "icon": "files",
       "color": "#38EF7D",
-      "command": "thunar"
+      "command": "thunar || nemo || nautilus || pcmanfm || dolphin || xdg-open \"$HOME\""
     },
     {
       "name": "Terminal",
       "icon": "terminal",
       "color": "#00F5D4",
-      "command": "xfce4-terminal"
+      "command": "xfce4-terminal || x-terminal-emulator || gnome-terminal || alacritty || xterm"
     },
     {
       "name": "Settings",
       "icon": "settings",
       "color": "#FFD166",
-      "command": ""
+      "command": "__OPEN_SETTINGS__"
     }
   ]
 }

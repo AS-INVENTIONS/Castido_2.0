@@ -720,9 +720,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       if (_apps.isNotEmpty) _launchApp(_apps[_selectedIndex]);
     } else if (action == 'reload') {
       _loadExternalJsonTheme();
-    } else if (action == 'debug') {
-      setState(() => _showDebugConsole = !_showDebugConsole);
-      if (!_showDebugConsole) _focusNode.requestFocus();
+    } else if (action == 'debug' || action == 'open_tab') {
+      final reqTab = (cmd ?? '').toString().trim().toLowerCase();
+      final targetTab = const {'console', 'themes', 'ui_manager', 'apps', 'settings', 'guest', 'profile', 'logs'}.contains(reqTab)
+          ? (reqTab == 'themes' ? 'ui_manager' : reqTab)
+          : (reqTab.isNotEmpty ? reqTab : 'console');
+      _requestOpenConsole(tab: targetTab);
+      return;
     } else if (action != null && action.startsWith('guest_key_')) {
       if (!_guestManager.config.enabled || !_guestManager.config.allowKeyboard || _showDebugConsole || _showGuestQrPopup || _showPairingQrPopup) {
         CastidoLogger.warn('Guest Input Shield: blocked key injection while console/popup open or guest disabled');
@@ -2042,12 +2046,48 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       );
   }
 
-  void _launchApp(Map<String, dynamic> app, {bool asGuest = false}) {
-    final cmd = app['cmd'] as String?;
-    if (cmd != null && cmd.isNotEmpty) {
-      _safeRunShell(cmd, pauseMedia: true, asGuest: asGuest);
+  bool _isCommandInstalled(String cmd) {
+    if (cmd.trim().isEmpty) return false;
+    final parts = cmd.split(RegExp(r'\|\||&&|;'));
+    for (final part in parts) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
+      final bin = trimmed.split(RegExp(r'\s+')).first.replaceAll('"', '').replaceAll("'", '');
+      final cleanBin = bin.split('/').last;
+      if (cleanBin.isNotEmpty) {
+        try {
+          final res = Process.runSync('which', [cleanBin]);
+          if (res.exitCode == 0 && res.stdout.toString().trim().isNotEmpty) return true;
+        } catch (_) {}
+      }
     }
-    _notify("Launching ${app['name']}...");
+    return false;
+  }
+
+  void _launchApp(Map<String, dynamic> app, {bool asGuest = false}) {
+    final cmd = (app['cmd'] ?? '').toString().trim();
+    if (cmd == '__OPEN_APPS__') {
+      _requestOpenConsole(tab: 'apps');
+      return;
+    }
+    if (cmd == '__OPEN_SETTINGS__') {
+      _requestOpenConsole(tab: 'settings');
+      return;
+    }
+
+    if (cmd.isNotEmpty) {
+      // Smart App-Install Rule: If app is not installed, open App Store!
+      if (!cmd.startsWith('http') && !_isCommandInstalled(cmd)) {
+        CastidoLogger.warn('App not installed on system: ${app['name']} ($cmd)');
+        _notify("${app['name']} is not installed. Opening App Store...");
+        _requestOpenConsole(tab: 'apps');
+        return;
+      }
+      _safeRunShell(cmd, pauseMedia: true, asGuest: asGuest);
+      _notify("Launching ${app['name']}...");
+    } else {
+      _requestOpenConsole(tab: 'apps');
+    }
   }
 
   double _evalMathExpr(String expr, Map<String, double> vars) {
@@ -2423,6 +2463,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     for (final g in guesses) {
       final p = CastidoAppsManager.resolveIcon(g);
       if (p != null) return p;
+      final bundled = _resolveBundledAssetPath('assets/icons/$g.png');
+      if (bundled.isNotEmpty && File(bundled).existsSync()) return bundled;
     }
     return '';
   }

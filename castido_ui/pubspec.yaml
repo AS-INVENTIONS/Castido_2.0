@@ -27,4 +27,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/logo.png
+    - assets/images/wallpaper.png
     - assets/audio/boot_chime.wav
+    - assets/icons/
