@@ -88,7 +88,7 @@ class CastidoKioskTools {
       'name': 'Castido 2.0 Smart TV Kiosk Assist',
       'version': '1.2.0',
       'description': 'Smart Ad-Skipper, Shorts Auto-Scroll & Preview DOM Map Bridge',
-      'host_permissions': ['http://127.0.0.1/*'],
+      'host_permissions': ['<all_urls>', '*://127.0.0.1:*/*', '*://localhost:*/*'],
       'background': {'service_worker': 'background.js'},
       'content_scripts': [
         {
