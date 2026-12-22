@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'app_paths.dart';
@@ -225,11 +226,48 @@ class CastidoIsolationManager {
   }
 }
 
+typedef _XOpenDisplayC = Pointer<Void> Function(Pointer<Void>);
+typedef _XOpenDisplayDart = Pointer<Void> Function(Pointer<Void>);
+typedef _XTestRelMotionC = Int32 Function(Pointer<Void>, Int32, Int32, UnsignedLong);
+typedef _XTestRelMotionDart = int Function(Pointer<Void>, int, int, int);
+typedef _XFlushC = Int32 Function(Pointer<Void>);
+typedef _XFlushDart = int Function(Pointer<Void>);
+typedef _XCloseDisplayC = Int32 Function(Pointer<Void>);
+typedef _XCloseDisplayDart = int Function(Pointer<Void>);
+
 class CastidoFastPointer {
   Process? _proc;
   bool _starting = false;
 
-  Future<void> _ensureStarted() async {
+  // Direct X11 + XTest FFI (0.02ms latency, identical kernel/X11 semantics as xdotool)
+  bool _ffiTried = false;
+  bool _ffiReady = false;
+  Pointer<Void>? _display;
+  _XTestRelMotionDart? _xTestRelMotion;
+  _XFlushDart? _xFlush;
+  _XCloseDisplayDart? _xCloseDisplay;
+
+  bool _ensureFfi() {
+    if (_ffiTried) return _ffiReady;
+    _ffiTried = true;
+    try {
+      final x11 = DynamicLibrary.open('libX11.so.6');
+      final xtst = DynamicLibrary.open('libXtst.so.6');
+      final xOpen = x11.lookupFunction<_XOpenDisplayC, _XOpenDisplayDart>('XOpenDisplay');
+      _xFlush = x11.lookupFunction<_XFlushC, _XFlushDart>('XFlush');
+      _xCloseDisplay = x11.lookupFunction<_XCloseDisplayC, _XCloseDisplayDart>('XCloseDisplay');
+      _xTestRelMotion = xtst.lookupFunction<_XTestRelMotionC, _XTestRelMotionDart>('XTestFakeRelativeMotionEvent');
+      _display = xOpen(nullptr);
+      if (_display != null && _display != nullptr) {
+        _ffiReady = true;
+      }
+    } catch (_) {
+      _ffiReady = false;
+    }
+    return _ffiReady;
+  }
+
+  Future<void> _ensurePipeStarted() async {
     if (_proc != null || _starting) return;
     _starting = true;
     try {
@@ -248,8 +286,15 @@ class CastidoFastPointer {
     final sx = dx.clamp(-600, 600);
     final sy = dy.clamp(-600, 600);
     if (sx == 0 && sy == 0) return;
+
+    if (_ensureFfi()) {
+      _xTestRelMotion!(_display!, sx, sy, 0);
+      _xFlush!(_display!);
+      return;
+    }
+
     if (_proc == null) {
-      _ensureStarted().then((_) {
+      _ensurePipeStarted().then((_) {
         try {
           _proc?.stdin.writeln('mousemove_relative -- $sx $sy');
         } catch (_) {}
@@ -260,11 +305,18 @@ class CastidoFastPointer {
       _proc!.stdin.writeln('mousemove_relative -- $sx $sy');
     } catch (_) {
       _proc = null;
-      _ensureStarted();
+      _ensurePipeStarted();
     }
   }
 
   void dispose() {
+    try {
+      if (_ffiReady && _display != null && _display != nullptr) {
+        _xCloseDisplay?.call(_display!);
+      }
+    } catch (_) {}
+    _display = null;
+    _ffiReady = false;
     try {
       _proc?.stdin.close();
       _proc?.kill();

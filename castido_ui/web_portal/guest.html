@@ -448,13 +448,22 @@ function kbPressChar(ch) {
 
   let lastX = null, lastY = null;
   let pendingX = 0, pendingY = 0;
-  let sendingMove = false;
+  let sendingMove = false, rafScheduled = false;
   let moved = false, longPressed = false, lastTapAt = 0;
   let holdTimer = null, singleTapTimer = null;
 
+  function scheduleFlush() {
+    if (rafScheduled) return;
+    rafScheduled = true;
+    requestAnimationFrame(() => {
+      rafScheduled = false;
+      flushMoveQueue();
+    });
+  }
+
   function flushMoveQueue() {
-    const sx = Math.round(pendingX);
-    const sy = Math.round(pendingY);
+    const sx = Math.trunc(pendingX);
+    const sy = Math.trunc(pendingY);
     if (sx === 0 && sy === 0) return;
 
     if (mouseWs && mouseWs.readyState === WebSocket.OPEN) {
@@ -475,7 +484,7 @@ function kbPressChar(ch) {
     }).catch(() => {}).finally(() => {
       sendingMove = false;
       if (Math.abs(pendingX) >= 1 || Math.abs(pendingY) >= 1) {
-        flushMoveQueue();
+        scheduleFlush();
       }
     });
   }
@@ -518,10 +527,10 @@ function kbPressChar(ch) {
       moved = true;
       clearTimeout(holdTimer);
     }
-    const gain = dist > 14 ? 4.2 : (dist > 5 ? 3.0 : 2.1);
+    const gain = dist > 16 ? 4.8 : (dist > 6 ? 3.4 : 2.4);
     pendingX += dx * gain;
     pendingY += dy * gain;
-    flushMoveQueue();
+    scheduleFlush();
   }
 
   function endPointer() {
@@ -655,10 +664,15 @@ document.getElementById('layoutCanvas').addEventListener('click', async (e) => {
     }
   });
   if (hit) {
+    const payload = lastMapData.source === 'external_tool'
+      ? { rx: rx, ry: ry }
+      : (hit.kind === 'overlay'
+          ? { overlayIndex: hit.overlayIndex }
+          : { index: hit.index, launch: !!hit.selected });
     const r = await fetch('/api/guest/tap_map', {
       method: 'POST',
       headers: hdrs(),
-      body: JSON.stringify({ index: hit.index, launch: !!hit.selected }),
+      body: JSON.stringify(payload),
     });
     if (r.status === 403) {
       const d = await r.json().catch(() => ({}));

@@ -66,7 +66,8 @@ class CastidoDevServer {
   final Future<bool> Function(Map<String, dynamic> payload) onGuestMouse;
   final void Function(int dx, int dy) onGuestMouseFastMove;
   final Map<String, dynamic> Function() getLayoutMap;
-  final Future<bool> Function(int index, bool launch, bool asGuest) onTapMapItem;
+  final Future<bool> Function(Map<String, dynamic> data, bool asGuest) onTapMapItem;
+  final void Function(Map<String, dynamic> layout) onExternalLayoutSync;
   final Future<Map<String, dynamic>> Function(List<dynamic> segments, bool asGuest) onExecuteBatch;
 
   CastidoDevServer({
@@ -86,6 +87,7 @@ class CastidoDevServer {
     required this.onGuestMouseFastMove,
     required this.getLayoutMap,
     required this.onTapMapItem,
+    required this.onExternalLayoutSync,
     required this.onExecuteBatch,
   });
 
@@ -403,6 +405,21 @@ class CastidoDevServer {
             await res.addStream(f.openRead());
           }
         }
+      } else if (req.method == 'POST' && path == '/api/kiosk/layout_sync') {
+        res.headers.contentType = ContentType.json;
+        if (req.connectionInfo?.remoteAddress.isLoopback != true) {
+          res.statusCode = HttpStatus.forbidden;
+          res.write(jsonEncode({'ok': false, 'error': 'Loopback only'}));
+        } else {
+          final body = await utf8.decoder.bind(req).join();
+          if (body.length <= 32768) {
+            final data = jsonDecode(body);
+            if (data is Map<String, dynamic>) {
+              onExternalLayoutSync(data);
+            }
+          }
+          res.write(jsonEncode({'ok': true}));
+        }
       } else if (req.method == 'GET' && path == '/api/guest/layout_map') {
         res.headers.contentType = ContentType.json;
         final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
@@ -421,9 +438,7 @@ class CastidoDevServer {
         } else {
           final body = await utf8.decoder.bind(req).join();
           final data = jsonDecode(body);
-          final idx = (data['index'] as num?)?.toInt() ?? 0;
-          final launch = data['launch'] == true;
-          final ok = await onTapMapItem(idx, launch, true);
+          final ok = (data is Map<String, dynamic>) ? await onTapMapItem(data, true) : false;
           if (ok) {
             res.write(jsonEncode({'ok': true}));
           } else {
