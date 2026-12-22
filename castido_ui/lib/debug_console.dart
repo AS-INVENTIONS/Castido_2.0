@@ -28,6 +28,7 @@ class CastidoDebugConsole extends StatefulWidget {
   final Color accentColor;
   final String activeWallpaperPath;
   final bool isDefaultWallpaperLocked;
+  final List<String> homeAppNames;
   final String wallpaperFit;
   final double wallpaperAlignX;
   final double wallpaperAlignY;
@@ -77,6 +78,7 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.accentColor,
     required this.activeWallpaperPath,
     this.isDefaultWallpaperLocked = false,
+    this.homeAppNames = const [],
     required this.wallpaperFit,
     required this.wallpaperAlignX,
     required this.wallpaperAlignY,
@@ -2084,6 +2086,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                           accentColor: widget.accentColor,
                           onRunSystemTool: widget.onRunSystemTool,
                           onAppsChanged: widget.onAppsChanged,
+                          homeAppNames: widget.homeAppNames,
                         ),
                       if (_activeTab == 'settings') _buildSettingsTab(),
                       if (_activeTab == 'guest') _buildGuestTab(),

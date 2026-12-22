@@ -72,6 +72,7 @@ Widget buildUI(
   double glassOpacity = 0.36;
   bool showReflections = true;
   bool showTopBar = true;
+  int wifiSignal = -1;
 
   try {
     final dynamic p = jsonDecode(settingsJson);
@@ -79,6 +80,7 @@ Widget buildUI(
       if (p['glassOpacity'] is num) glassOpacity = (p['glassOpacity'] as num).toDouble().clamp(0.15, 0.85);
       if (p['showReflections'] == false) showReflections = false;
       if (p['showTopUtilityBar'] == false) showTopBar = false;
+      if (p['_sys_wifi_signal'] is num) wifiSignal = (p['_sys_wifi_signal'] as num).toInt();
     }
   } catch (_) {}
 
@@ -176,8 +178,10 @@ Widget buildUI(
           trigger('select_idx', pos.toString());
           return;
         }
-        if (appCmd == '__OPEN_APPS__' || appName.toLowerCase() == 'settings') {
-          trigger('debug', '');
+        if (appCmd == '__OPEN_APPS__') {
+          trigger('open_tab', 'apps');
+        } else if (appCmd == '__OPEN_SETTINGS__' || appName.toLowerCase() == 'settings') {
+          trigger('open_tab', 'settings');
         } else if (realAppIdx >= 0) {
           trigger('batch', jsonEncode([{'action': 'launch_app', 'name': appName}]));
         }
@@ -330,7 +334,7 @@ Widget buildUI(
                 ),
               ),
               GestureDetector(
-                onTap: () => trigger('debug', ''),
+                onTap: () => trigger('open_tab', 'settings'),
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   child: Icon(Icons.settings_outlined, color: Colors.white, size: 22),
@@ -340,7 +344,76 @@ Widget buildUI(
                 onTap: () => trigger('launch_cmd', 'nm-connection-editor || xfce4-terminal -e nmtui'),
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  child: Icon(Icons.wifi_rounded, color: Colors.white, size: 22),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Container(
+                        width: 3.5,
+                        height: 6,
+                        margin: EdgeInsets.only(right: 2),
+                        decoration: BoxDecoration(
+                          color: wifiSignal < 0
+                              ? Color(0x99EF4444)
+                              : (wifiSignal > 100
+                                  ? Color(0xFF38EF7D)
+                                  : (wifiSignal >= 1 ? Colors.white : Color(0x44FFFFFF))),
+                          borderRadius: BorderRadius.circular(1.5),
+                        ),
+                      ),
+                      Container(
+                        width: 3.5,
+                        height: 10,
+                        margin: EdgeInsets.only(right: 2),
+                        decoration: BoxDecoration(
+                          color: wifiSignal < 0
+                              ? Color(0x44EF4444)
+                              : (wifiSignal > 100
+                                  ? Color(0xFF38EF7D)
+                                  : (wifiSignal >= 25 ? Colors.white : Color(0x44FFFFFF))),
+                          borderRadius: BorderRadius.circular(1.5),
+                        ),
+                      ),
+                      Container(
+                        width: 3.5,
+                        height: 14,
+                        margin: EdgeInsets.only(right: 2),
+                        decoration: BoxDecoration(
+                          color: wifiSignal < 0
+                              ? Color(0x44EF4444)
+                              : (wifiSignal > 100
+                                  ? Color(0xFF38EF7D)
+                                  : (wifiSignal >= 50 ? Colors.white : Color(0x44FFFFFF))),
+                          borderRadius: BorderRadius.circular(1.5),
+                        ),
+                      ),
+                      Container(
+                        width: 3.5,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: wifiSignal < 0
+                              ? Color(0x44EF4444)
+                              : (wifiSignal > 100
+                                  ? Color(0xFF38EF7D)
+                                  : (wifiSignal >= 75 ? Colors.white : Color(0x44FFFFFF))),
+                          borderRadius: BorderRadius.circular(1.5),
+                        ),
+                      ),
+                      SizedBox(width: 5),
+                      Text(
+                        wifiSignal < 0
+                            ? 'OFF'
+                            : (wifiSignal > 100 ? 'LAN' : wifiSignal.toString() + '%'),
+                        style: TextStyle(
+                          color: wifiSignal < 0
+                              ? Color(0xCCEF4444)
+                              : (wifiSignal > 100 ? Color(0xFF38EF7D) : Color(0xCCFFFFFF)),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               Container(
@@ -378,7 +451,7 @@ Widget buildUI(
             mainAxisSize: MainAxisSize.min,
             children: [
               _buildSideIcon(Icons.home_rounded, true, () => trigger('search', '')),
-              _buildSideIcon(Icons.grid_view_rounded, false, () => trigger('debug', '')),
+              _buildSideIcon(Icons.grid_view_rounded, false, () => trigger('open_tab', 'apps')),
               _buildSideIcon(Icons.play_arrow_rounded, false, () => launchCategory('youtube')),
               _buildSideIcon(Icons.tv_rounded, false, () => launchCategory('browser')),
               _buildSideIcon(Icons.music_note_rounded, false, () => launchCategory('media')),

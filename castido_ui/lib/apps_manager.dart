@@ -377,12 +377,14 @@ class CastidoAppsTab extends StatefulWidget {
   final Color accentColor;
   final void Function(String cmd) onRunSystemTool;
   final VoidCallback onAppsChanged;
+  final List<String> homeAppNames;
 
   const CastidoAppsTab({
     super.key,
     required this.accentColor,
     required this.onRunSystemTool,
     required this.onAppsChanged,
+    this.homeAppNames = const [],
   });
 
   @override
@@ -463,6 +465,133 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
     await CastidoAppsManager.saveConfig(_cfg);
     setState(() {});
     widget.onAppsChanged();
+  }
+
+  Future<void> _removeFromHomeByName(String appName) async {
+    final bool wasPinned = _cfg.pinnedApps.any((p) => (p['name'] ?? '').toString() == appName);
+    if (wasPinned) {
+      _cfg.pinnedApps.removeWhere((p) => (p['name'] ?? '').toString() == appName);
+    } else if (!_cfg.hiddenFromHome.contains(appName)) {
+      _cfg.hiddenFromHome.add(appName);
+    }
+    await CastidoAppsManager.saveConfig(_cfg);
+    setState(() {});
+    widget.onAppsChanged();
+    _toast('Removed "$appName" from Home Screen');
+  }
+
+  Future<void> _restoreHiddenByName(String appName) async {
+    _cfg.hiddenFromHome.remove(appName);
+    await CastidoAppsManager.saveConfig(_cfg);
+    setState(() {});
+    widget.onAppsChanged();
+    _toast('Restored "$appName" to Home Screen');
+  }
+
+  Widget _buildHomeAppsCard() {
+    final homeNames = widget.homeAppNames;
+    final hiddenNames = _cfg.hiddenFromHome;
+    if (homeNames.isEmpty && hiddenNames.isEmpty) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF131D33),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: widget.accentColor.withOpacity(0.28)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.home_rounded, size: 15, color: widget.accentColor),
+              const SizedBox(width: 6),
+              Text(
+                'ON HOME SCREEN (${homeNames.length}) — CLICK × TO REMOVE',
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white70,
+                  letterSpacing: 1.0,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: homeNames.map((n) {
+              final bool isPinned = _cfg.pinnedApps.any((p) => (p['name'] ?? '').toString() == n);
+              return Container(
+                padding: const EdgeInsets.only(left: 10, right: 4, top: 4, bottom: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF090F1D),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isPinned ? widget.accentColor.withOpacity(0.45) : Colors.white12,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      n,
+                      style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(width: 4),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => _removeFromHomeByName(n),
+                      child: const Padding(
+                        padding: EdgeInsets.all(2),
+                        child: Icon(Icons.close_rounded, size: 14, color: Colors.redAccent),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+          if (hiddenNames.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'HIDDEN THEME APPS — CLICK + TO RESTORE',
+              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white38, letterSpacing: 1.0),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: hiddenNames.map((n) {
+                return InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => _restoreHiddenByName(n),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.05),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(n, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.add_rounded, size: 14, color: Color(0xFF38EF7D)),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Future<void> _installApk() async {
@@ -730,6 +859,7 @@ Categories=Utility;
         ),
         if (_activeSubTab == 'store') _buildToolsStoreView(),
         if (_activeSubTab == 'installed') ...[
+          _buildHomeAppsCard(),
           const Text(
           'OS UTILITIES & PACKAGE INSTALLER',
           style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),

@@ -86,6 +86,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   String _evalScript = "";
   String _evalSearchQuery = "";
   int _evalSelectedIndex = 0;
+  bool _showEvalSearchBar = false;
+  final TextEditingController _evalSearchCtrl = TextEditingController();
+  final FocusNode _evalSearchFocus = FocusNode();
+  int _wifiSignal = -1; // -1=offline, 0..100=wifi %, 101=ethernet
 
   // Theme State
   String _themeName = "Default Canvas";
@@ -218,8 +222,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _loadExternalJsonTheme();
     _verifyDefaultWallpaperIntegrity();
     _startDevServer();
+    _updateWifiSignal();
     _updateTime();
-    _clockTimer = Timer.periodic(const Duration(seconds: 1), (timer) => _updateTime());
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      _updateTime();
+      if (timer.tick % 4 == 0) _updateWifiSignal();
+    });
   }
 
   void _startDevServer() {
@@ -824,8 +832,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       }
       return;
     } else if (action == 'focus_search') {
-      _focusNode.requestFocus();
-      _notify("Search Active — Type on Keyboard!");
+      setState(() {
+        _showEvalSearchBar = true;
+        _evalSearchCtrl.text = _evalSearchQuery;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _evalSearchFocus.requestFocus();
+      });
       return;
     } else if (action == 'vol_up' || action == 'vol_down' || action == 'vol_mute') {
       _handleVolumeAction(action!);
@@ -2094,6 +2107,121 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     );
   }
 
+  void _updateWifiSignal() {
+    int next = -1;
+    try {
+      final wf = File('/proc/net/wireless');
+      if (wf.existsSync()) {
+        final lines = wf.readAsLinesSync();
+        for (final line in lines.skip(2)) {
+          final trimmed = line.trim();
+          if (trimmed.isEmpty) continue;
+          final parts = trimmed.split(RegExp(r'\s+'));
+          if (parts.length >= 3) {
+            final rawLink = parts[2].replaceAll('.', '');
+            final link = double.tryParse(rawLink);
+            if (link != null && link > 0) {
+              next = ((link / 70.0) * 100.0).round().clamp(1, 100);
+              break;
+            }
+          }
+        }
+      }
+      if (next < 0) {
+        final netDir = Directory('/sys/class/net');
+        if (netDir.existsSync()) {
+          for (final ent in netDir.listSync()) {
+            final name = ent.uri.pathSegments.where((s) => s.isNotEmpty).last;
+            if (name == 'lo' || name.startsWith('wl') || name.startsWith('docker') || name.startsWith('veth')) continue;
+            final st = File('${ent.path}/operstate');
+            if (st.existsSync() && st.readAsStringSync().trim() == 'up') {
+              next = 101; // Ethernet / LAN connected
+              break;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    if (next != _wifiSignal && mounted) {
+      setState(() => _wifiSignal = next);
+    }
+  }
+
+  Widget _buildEvalSearchOverlay() {
+    return Positioned(
+      top: 20,
+      left: 0,
+      right: 0,
+      child: Center(
+        child: Container(
+          width: 440,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xE808142C),
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: _accentColor.withOpacity(0.85), width: 1.5),
+            boxShadow: [
+              BoxShadow(color: _accentColor.withOpacity(0.25), blurRadius: 22),
+              BoxShadow(color: Colors.black.withOpacity(0.55), blurRadius: 16),
+            ],
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.search_rounded, color: _accentColor, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _evalSearchCtrl,
+                  focusNode: _evalSearchFocus,
+                  autofocus: true,
+                  style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500),
+                  cursorColor: _accentColor,
+                  decoration: const InputDecoration(
+                    hintText: 'Search apps...',
+                    hintStyle: TextStyle(color: Colors.white38, fontSize: 14.5),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 8),
+                  ),
+                  onChanged: (val) => setState(() {
+                    _evalSearchQuery = val;
+                    _evalSelectedIndex = 0;
+                  }),
+                  onSubmitted: (_) {
+                    setState(() => _showEvalSearchBar = false);
+                    _focusNode.requestFocus();
+                  },
+                ),
+              ),
+              if (_evalSearchQuery.isNotEmpty)
+                IconButton(
+                  tooltip: 'Clear',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    _evalSearchCtrl.clear();
+                    setState(() {
+                      _evalSearchQuery = '';
+                      _evalSelectedIndex = 0;
+                    });
+                  },
+                  icon: const Icon(Icons.backspace_outlined, color: Colors.white60, size: 18),
+                ),
+              IconButton(
+                tooltip: 'Close Search',
+                visualDensity: VisualDensity.compact,
+                onPressed: () {
+                  setState(() => _showEvalSearchBar = false);
+                  _focusNode.requestFocus();
+                },
+                icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildVolumeOsd() {
     final double barFrac = (_volumeOsdPercent / 120.0).clamp(0.0, 1.0);
     return Positioned(
@@ -2757,6 +2885,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
             final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
             if (focusedWidget is EditableText) {
               if (event.logicalKey == LogicalKeyboardKey.escape) {
+                if (_showEvalSearchBar) setState(() => _showEvalSearchBar = false);
                 _focusNode.requestFocus();
               }
               return;
@@ -2882,7 +3011,7 @@ _requestOpenConsole(tab: 'guest');
                     accentColor: _accentColor,
                     searchQuery: _evalSearchQuery,
                     selectedIndex: _evalSelectedIndex,
-                    settingsJson: jsonEncode(_userPrefs),
+                    settingsJson: jsonEncode({..._userPrefs, '_sys_wifi_signal': _wifiSignal}),
                     appsJson: jsonEncode(_apps.map((a) => {
                       'name': a['name'],
                       'icon': a['icon'],
@@ -2900,6 +3029,8 @@ _requestOpenConsole(tab: 'guest');
                     },
                   ),
                 ),
+              if (_engineMode == 'eval' && _showEvalSearchBar && !_showDebugConsole)
+                _buildEvalSearchOverlay(),
 
               // MODE B: Native Fast Declarative Canvas
               if (_engineMode == 'canvas') ...[
@@ -3170,6 +3301,7 @@ _requestOpenConsole(tab: 'guest');
                     _showLiveLogs = true;
                   }),
                   onGuestChanged: () => setState(() {}),
+                  homeAppNames: _apps.map((a) => (a['name'] ?? '').toString()).where((n) => n.isNotEmpty).toList(),
                   onAppsChanged: () => _loadExternalJsonTheme(),
                   onShowPairingQrOnTv: () {
                     _pairingTvRefreshTimer?.cancel();
