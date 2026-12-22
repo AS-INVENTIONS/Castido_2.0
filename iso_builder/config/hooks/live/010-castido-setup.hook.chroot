@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "=== [CASTIDO HOOK] Provisioning ASOS Castido Mimic 2.0 OS ==="
+
+# Extract pre-built Flutter Linux release bundle
+mkdir -p /opt/castido_master
+if [ -f /opt/castido_bundle.tar.gz ]; then
+  tar -xzf /opt/castido_bundle.tar.gz -C /opt/castido_master
+  rm -f /opt/castido_bundle.tar.gz
+fi
+chmod +x /opt/castido_master/castido_ui 2>/dev/null || true
+chmod 644 /opt/castido_master/knowledge.json 2>/dev/null || true
+
+# Copy store assets if provided
+if [ -d /opt/castido_store ]; then
+  mkdir -p /opt/castido_master/store
+  cp -a /opt/castido_store/. /opt/castido_master/store/
+  rm -rf /opt/castido_store
+fi
+
+# Run verified Debian 13 Kernel-Level Isolation Script
+if [ -f /opt/castido_setup/setup_castido_isolation.sh ]; then
+  chmod +x /opt/castido_setup/setup_castido_isolation.sh
+  /opt/castido_setup/setup_castido_isolation.sh
+  rm -rf /opt/castido_setup
+fi
+
+# Populate castido_admin home cleanly & lock permissions
+mkdir -p /home/castido_admin/castido
+cp -a /opt/castido_master/. /home/castido_admin/castido/
+chown -R castido_admin:castido_admin /home/castido_admin
+chmod 700 /home/castido_admin /home/castido_admin/castido
+chmod 644 /home/castido_admin/castido/knowledge.json 2>/dev/null || true
+
+# Ensure LightDM & NetworkManager start on boot
+systemctl enable lightdm NetworkManager 2>/dev/null || true
+
+echo "=== [CASTIDO HOOK] Complete! ==="

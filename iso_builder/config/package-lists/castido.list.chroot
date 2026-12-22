@@ -1,0 +1,70 @@
+# Castido 2.0 OS (ASOS Castido Mimic) — Debian 13 (trixie) Minimal Smart TV Base
+live-boot
+live-config
+live-config-systemd
+systemd-sysv
+sudo
+acl
+locales
+tzdata
+ca-certificates
+curl
+wget
+unzip
+python3
+firmware-linux-free
+firmware-linux-nonfree
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+
+# X11 + Openbox + LightDM + Graphics
+xserver-xorg-core
+xserver-xorg-input-all
+xserver-xorg-video-all
+xserver-xorg-video-intel
+xserver-xorg-video-amdgpu
+xserver-xorg-video-fbdev
+xserver-xorg-video-vesa
+xinit
+openbox
+lightdm
+lightdm-gtk-greeter
+x11-xserver-utils
+libgl1-mesa-dri
+mesa-utils
+dbus-x11
+
+# Audio (PipeWire + pactl)
+pipewire
+pipewire-audio
+pipewire-pulse
+wireplumber
+pulseaudio-utils
+
+# Networking
+network-manager
+wpasupplicant
+iw
+iproute2
+
+# Flutter Linux & Castido Runtime Libraries
+libgtk-3-0t64
+liblzma5
+libmpv2
+libx11-6
+libxtst6
+libstdc++6
+xdotool
+wmctrl
+zenity
+lxpolkit
+polkitd
+
+# Pre-Installed Default OS Apps & Fonts
+chromium
+mpv
+xfce4-terminal
+thunar
+fonts-dejavu-core
+fonts-noto-color-emoji

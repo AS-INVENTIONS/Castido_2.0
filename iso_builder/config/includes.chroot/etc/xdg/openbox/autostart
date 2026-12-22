@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+
+# Keep TV display awake permanently
+xset s off -dpms s noblank 2>/dev/null || true
+
+# Allow castido_guest unprivileged apps to render on castido_admin display
+xhost +SI:localuser:castido_guest >/dev/null 2>&1 || true
+
+# Grant castido_guest playback-only ACL to user PipeWire/PulseAudio socket
+RUN_DIR="/run/user/$(id -u)"
+if [ -d "$RUN_DIR/pulse" ]; then
+  setfacl -m u:castido_guest:rx "$RUN_DIR" "$RUN_DIR/pulse" 2>/dev/null || true
+  [ -e "$RUN_DIR/pulse/native" ] && setfacl -m u:castido_guest:rw "$RUN_DIR/pulse/native" 2>/dev/null || true
+fi
+
+# Start Polkit authentication agent so pkexec works in Apps tab
+if command -v lxpolkit >/dev/null 2>&1; then
+  lxpolkit &
+fi
+
+# Ensure Castido home bundle exists on live boot overlayfs
+CASTIDO_DIR="$HOME/castido"
+if [ ! -x "$CASTIDO_DIR/castido_ui" ] && [ -d /opt/castido_master ]; then
+  mkdir -p "$CASTIDO_DIR"
+  cp -a /opt/castido_master/. "$CASTIDO_DIR/"
+  chmod 700 "$HOME" "$CASTIDO_DIR"
+  chmod +x "$CASTIDO_DIR/castido_ui"
+fi
+
+# Launch Castido 2.0 OS Shell
+if [ -x "$CASTIDO_DIR/castido_ui" ]; then
+  cd "$CASTIDO_DIR"
+  exec ./castido_ui
+fi

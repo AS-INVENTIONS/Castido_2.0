@@ -1,0 +1,125 @@
+name: Build ASOS Castido Mimic Live ISO (Debian 13)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-shell:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Linux Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libmpv-dev
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Build Linux Desktop Release
+        working-directory: ./castido_ui
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get
+          flutter build linux --release --no-tree-shake-icons
+
+      - name: Package Castido Shell Bundle
+        run: |
+          cp castido_ui/theme.json castido_ui/build/linux/x64/release/bundle/
+          cp castido_ui/knowledge.json castido_ui/build/linux/x64/release/bundle/
+          cp -r castido_ui/themes castido_ui/build/linux/x64/release/bundle/
+          cp -r castido_ui/web_portal castido_ui/build/linux/x64/release/bundle/
+          cp -r castido_ui/scripts castido_ui/build/linux/x64/release/bundle/
+          tar -czf castido_2.0_linux_x64.tar.gz -C castido_ui/build/linux/x64/release/bundle .
+
+      - name: Upload Shell Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: castido-shell-bundle
+          path: castido_2.0_linux_x64.tar.gz
+          retention-days: 1
+
+  build-iso:
+    needs: build-shell
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Free Extra Runner Disk Space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
+          df -h
+
+      - name: Download Castido Shell Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: castido-shell-bundle
+          path: .
+
+      - name: Install Debian live-build Toolchain
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            live-build debootstrap debian-archive-keyring squashfs-tools xorriso \
+            isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools dosfstools
+          sudo test -e /usr/share/debootstrap/scripts/trixie || sudo ln -sf /usr/share/debootstrap/scripts/sid /usr/share/debootstrap/scripts/trixie
+
+      - name: Prepare live-build Workspace
+        run: |
+          mkdir -p /tmp/castido_iso
+          cp -a iso_builder/. /tmp/castido_iso/
+          mkdir -p /tmp/castido_iso/config/includes.chroot/opt/castido_setup
+          mkdir -p /tmp/castido_iso/config/includes.chroot/opt/castido_store
+          cp castido_2.0_linux_x64.tar.gz /tmp/castido_iso/config/includes.chroot/opt/castido_bundle.tar.gz
+          cp scripts/setup_castido_isolation.sh /tmp/castido_iso/config/includes.chroot/opt/castido_setup/
+          cp -a store/. /tmp/castido_iso/config/includes.chroot/opt/castido_store/
+          chmod +x /tmp/castido_iso/config/hooks/live/*.hook.chroot
+          chmod +x /tmp/castido_iso/config/includes.chroot/etc/xdg/openbox/autostart
+          chmod +x /tmp/castido_iso/config/includes.chroot/usr/local/bin/castido-update-shell
+
+      - name: Configure & Build Debian 13 (trixie) Hybrid Live ISO
+        working-directory: /tmp/castido_iso
+        run: |
+          sudo lb config \
+            --mode debian \
+            --distribution trixie \
+            --architectures amd64 \
+            --archive-areas "main contrib non-free-firmware" \
+            --binary-images iso-hybrid \
+            --bootloader "syslinux,grub-efi" \
+            --debian-installer false \
+            --memtest none \
+            --linux-flavours amd64 \
+            --iso-application "ASOS Castido Mimic 2.0" \
+            --iso-publisher "AS-INVENTIONS" \
+            --iso-volume "CASTIDO_2_0" \
+            --bootappend-live "boot=live components quiet splash hostname=castido-os username=castido_admin" \
+            --debootstrap-options "--keyring=/usr/share/keyrings/debian-archive-keyring.gpg"
+          sudo lb build
+
+      - name: Finalize ISO & Checksum
+        run: |
+          ls -lh /tmp/castido_iso/*.iso
+          ISO_FILE=$(ls /tmp/castido_iso/*.iso | head -n1)
+          mkdir -p iso_out
+          cp "$ISO_FILE" iso_out/ASOS-Castido-Mimic-2.0-amd64.iso
+          (cd iso_out && sha256sum ASOS-Castido-Mimic-2.0-amd64.iso > ASOS-Castido-Mimic-2.0-amd64.iso.sha256)
+          cat iso_out/ASOS-Castido-Mimic-2.0-amd64.iso.sha256
+          ls -lh iso_out/
+
+      - name: Upload Bootable Live ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASOS-Castido-Mimic-2.0-Live-ISO
+          path: iso_out/
+          retention-days: 7
