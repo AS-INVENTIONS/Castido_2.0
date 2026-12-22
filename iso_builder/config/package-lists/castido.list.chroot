@@ -2,6 +2,7 @@
 live-boot
 live-config
 live-config-systemd
+user-setup
 systemd-sysv
 sudo
 acl
@@ -22,7 +23,6 @@ firmware-atheros
 xserver-xorg-core
 xserver-xorg-input-all
 xserver-xorg-video-all
-xserver-xorg-video-intel
 xserver-xorg-video-amdgpu
 xserver-xorg-video-fbdev
 xserver-xorg-video-vesa

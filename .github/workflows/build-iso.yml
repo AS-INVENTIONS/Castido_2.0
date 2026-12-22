@@ -56,7 +56,6 @@ jobs:
 
       - name: Free Extra Runner Disk Space
         run: |
-          df -h
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
           df -h
 
@@ -66,56 +65,61 @@ jobs:
           name: castido-shell-bundle
           path: .
 
-      - name: Install Debian live-build Toolchain
+      - name: Build Debian 13 (trixie) Hybrid Live ISO via official Debian live-build
         run: |
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            live-build debootstrap debian-archive-keyring squashfs-tools xorriso \
-            isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools dosfstools
-          sudo test -e /usr/share/debootstrap/scripts/trixie || sudo ln -sf /usr/share/debootstrap/scripts/sid /usr/share/debootstrap/scripts/trixie
-
-      - name: Prepare live-build Workspace
-        run: |
-          mkdir -p /tmp/castido_iso
-          cp -a iso_builder/. /tmp/castido_iso/
-          mkdir -p /tmp/castido_iso/config/includes.chroot/opt/castido_setup
-          mkdir -p /tmp/castido_iso/config/includes.chroot/opt/castido_store
-          cp castido_2.0_linux_x64.tar.gz /tmp/castido_iso/config/includes.chroot/opt/castido_bundle.tar.gz
-          cp scripts/setup_castido_isolation.sh /tmp/castido_iso/config/includes.chroot/opt/castido_setup/
-          cp -a store/. /tmp/castido_iso/config/includes.chroot/opt/castido_store/
-          chmod +x /tmp/castido_iso/config/hooks/live/*.hook.chroot
-          chmod +x /tmp/castido_iso/config/includes.chroot/etc/xdg/openbox/autostart
-          chmod +x /tmp/castido_iso/config/includes.chroot/usr/local/bin/castido-update-shell
-
-      - name: Configure & Build Debian 13 (trixie) Hybrid Live ISO
-        working-directory: /tmp/castido_iso
-        run: |
-          sudo lb config \
-            --mode debian \
-            --distribution trixie \
-            --architectures amd64 \
-            --archive-areas "main contrib non-free-firmware" \
-            --binary-images iso-hybrid \
-            --bootloader "syslinux,grub-efi" \
-            --debian-installer false \
-            --memtest none \
-            --linux-flavours amd64 \
-            --iso-application "ASOS Castido Mimic 2.0" \
-            --iso-publisher "AS-INVENTIONS" \
-            --iso-volume "CASTIDO_2_0" \
-            --bootappend-live "boot=live components quiet splash hostname=castido-os username=castido_admin" \
-            --debootstrap-options "--keyring=/usr/share/keyrings/debian-archive-keyring.gpg"
-          sudo lb build
-
-      - name: Finalize ISO & Checksum
-        run: |
-          ls -lh /tmp/castido_iso/*.iso
-          ISO_FILE=$(ls /tmp/castido_iso/*.iso | head -n1)
           mkdir -p iso_out
-          cp "$ISO_FILE" iso_out/ASOS-Castido-Mimic-2.0-amd64.iso
-          (cd iso_out && sha256sum ASOS-Castido-Mimic-2.0-amd64.iso > ASOS-Castido-Mimic-2.0-amd64.iso.sha256)
-          cat iso_out/ASOS-Castido-Mimic-2.0-amd64.iso.sha256
-          ls -lh iso_out/
+          docker run --rm --privileged \
+            -v "$PWD:/work" \
+            -w /work \
+            debian:trixie \
+            bash -euo pipefail -c '
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                live-build debootstrap debian-archive-keyring squashfs-tools xorriso \
+                isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools dosfstools ca-certificates
+
+              rm -rf /tmp/castido_iso
+              mkdir -p /tmp/castido_iso
+              cp -a /work/iso_builder/. /tmp/castido_iso/
+              mkdir -p /tmp/castido_iso/config/includes.chroot/opt/castido_setup
+              mkdir -p /tmp/castido_iso/config/includes.chroot/opt/castido_store
+              cp /work/castido_2.0_linux_x64.tar.gz /tmp/castido_iso/config/includes.chroot/opt/castido_bundle.tar.gz
+              cp /work/scripts/setup_castido_isolation.sh /tmp/castido_iso/config/includes.chroot/opt/castido_setup/
+              cp -a /work/store/. /tmp/castido_iso/config/includes.chroot/opt/castido_store/
+              chmod +x /tmp/castido_iso/config/hooks/live/*.hook.chroot
+              chmod +x /tmp/castido_iso/config/includes.chroot/etc/xdg/openbox/autostart
+              chmod +x /tmp/castido_iso/config/includes.chroot/usr/local/bin/castido-update-shell
+
+              cd /tmp/castido_iso
+              lb --version
+              lb config \
+                --mode debian \
+                --distribution trixie \
+                --architectures amd64 \
+                --archive-areas "main contrib non-free-firmware" \
+                --mirror-bootstrap "http://deb.debian.org/debian/" \
+                --mirror-binary "http://deb.debian.org/debian/" \
+                --binary-images iso-hybrid \
+                --bootloaders "syslinux,grub-efi" \
+                --debian-installer false \
+                --apt-indices false \
+                --memtest none \
+                --linux-flavours amd64 \
+                --iso-application "ASOS Castido Mimic 2.0" \
+                --iso-publisher "AS-INVENTIONS" \
+                --iso-volume "CASTIDO_2_0" \
+                --bootappend-live "boot=live components quiet splash hostname=castido-os username=castido_admin"
+
+              lb build
+
+              ls -lh /tmp/castido_iso/*.iso
+              ISO_FILE=$(ls /tmp/castido_iso/*.iso | head -n1)
+              cp "$ISO_FILE" /work/iso_out/ASOS-Castido-Mimic-2.0-amd64.iso
+              (cd /work/iso_out && sha256sum ASOS-Castido-Mimic-2.0-amd64.iso > ASOS-Castido-Mimic-2.0-amd64.iso.sha256)
+              chmod 644 /work/iso_out/*
+              ls -lh /work/iso_out/
+              cat /work/iso_out/ASOS-Castido-Mimic-2.0-amd64.iso.sha256
+            '
 
       - name: Upload Bootable Live ISO Artifact
         uses: actions/upload-artifact@v4
