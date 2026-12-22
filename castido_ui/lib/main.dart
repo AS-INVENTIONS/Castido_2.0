@@ -25,6 +25,7 @@ import 'profile_manager.dart';
 import 'kiosk_tools.dart';
 import 'isolation_manager.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:cryptography/cryptography.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -148,8 +149,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   DateTime _externalLayoutSyncedAt = DateTime.fromMillisecondsSinceEpoch(0);
   final CastidoFastPointer _fastPointer = CastidoFastPointer();
   static const String _defaultFixedWallpaperAsset = 'assets/images/wallpaper.png';
+  static const String _defaultFixedWallpaperSha256 =
+      'cb913d4a8648526e87cd66ec0d91ac23826d1716f38f4ee4783c924be3596ed6';
+  Uint8List? _verifiedDefaultWallpaperBytes;
+  bool _defaultWallpaperTampered = false;
   bool get _isDefaultWallpaperLocked =>
-      _activeThemeId == 'default' || _activeThemeId == 'builtin:asos_default.json';
+      _activeThemeId == 'default' ||
+      _activeThemeId == 'builtin:asos_default.json' ||
+      _themeName.trim().toLowerCase() == 'asos castido default';
   String _wallpaperFit = "cover";
   double _wallpaperAlignX = 0.0;
   double _wallpaperAlignY = 0.0;
@@ -209,6 +216,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _loadFallbackDefaults();
     _loadWallpaperConfig();
     _loadExternalJsonTheme();
+    _verifyDefaultWallpaperIntegrity();
     _startDevServer();
     _updateTime();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (timer) => _updateTime());
@@ -445,6 +453,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           }
 
           if (_isDefaultWallpaperLocked) {
+            _manualWallpaperPath = '';
             _bgImageUrl = _defaultFixedWallpaperAsset;
           }
 
@@ -881,19 +890,64 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     } catch (_) {}
   }
 
+  Future<void> _verifyDefaultWallpaperIntegrity() async {
+    try {
+      final data = await rootBundle.load(_defaultFixedWallpaperAsset);
+      final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      final digest = await Sha256().hash(bytes);
+      final hex = digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      if (hex == _defaultFixedWallpaperSha256) {
+        if (mounted) {
+          setState(() {
+            _verifiedDefaultWallpaperBytes = bytes;
+            _defaultWallpaperTampered = false;
+          });
+        }
+      } else {
+        CastidoLogger.warn('SECURITY ALERT: Default wallpaper SHA-256 mismatch! Got: $hex');
+        if (mounted) {
+          setState(() {
+            _verifiedDefaultWallpaperBytes = null;
+            _defaultWallpaperTampered = true;
+          });
+          _notify("SECURITY ALERT: Default wallpaper integrity failed!");
+        }
+      }
+    } catch (e) {
+      CastidoLogger.warn('SECURITY ALERT: Failed to verify default wallpaper: $e');
+      if (mounted) {
+        setState(() {
+          _verifiedDefaultWallpaperBytes = null;
+          _defaultWallpaperTampered = true;
+        });
+      }
+    }
+  }
+
   Widget _buildWallpaperLayer(String activeBgImg) {
     final bool locked = _isDefaultWallpaperLocked;
-    final String resolvedImg = locked ? _defaultFixedWallpaperAsset : activeBgImg;
+    if (locked) {
+      if (_defaultWallpaperTampered || _verifiedDefaultWallpaperBytes == null) {
+        return const Positioned.fill(child: ColoredBox(color: Color(0xFF040814)));
+      }
+      return Positioned.fill(
+        child: Image.memory(
+          _verifiedDefaultWallpaperBytes!,
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+          width: double.infinity,
+          height: double.infinity,
+          gaplessPlayback: true,
+        ),
+      );
+    }
+    final String resolvedImg = activeBgImg;
     if (resolvedImg.isEmpty) return const SizedBox.shrink();
-    final BoxFit fit = locked
-        ? BoxFit.cover
-        : (_wallpaperFit == 'contain'
-            ? BoxFit.contain
-            : (_wallpaperFit == 'fill' ? BoxFit.fill : BoxFit.cover));
-    final Alignment align = locked
-        ? Alignment.center
-        : Alignment(_wallpaperAlignX, _wallpaperAlignY);
-    final double zoom = locked ? 1.0 : _wallpaperZoom;
+    final BoxFit fit = _wallpaperFit == 'contain'
+        ? BoxFit.contain
+        : (_wallpaperFit == 'fill' ? BoxFit.fill : BoxFit.cover);
+    final Alignment align = Alignment(_wallpaperAlignX, _wallpaperAlignY);
+    final double zoom = _wallpaperZoom;
     Widget imgWidget;
     if (resolvedImg.startsWith('http')) {
       imgWidget = Image.network(

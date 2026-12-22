@@ -120,6 +120,28 @@ if ! grep -q "arecord" /usr/local/bin/castido-guest-run; then
   sed -i 's/export HOME="\/home\/castido_guest"/export PULSE_PROP="media.role=video"\nexport HOME="\/home\/castido_guest"/' /usr/local/bin/castido-guest-run || true
 fi
 
+# Enforce read-only + immutable protection on Default UI wallpaper & core definition
+for BASE_DIR in /opt/castido_os /opt/castido "/home/${ADMIN_USER}/castido_new" "$CASTIDO_HOME"; do
+  if [ -d "$BASE_DIR" ]; then
+    for IMM_FILE in \
+      "${BASE_DIR}/data/flutter_assets/assets/images/wallpaper.png" \
+      "${BASE_DIR}/themes/asos_default.json" \
+      "${BASE_DIR}/scripts/asos_mimic_wave.dart"; do
+      if [ -f "$IMM_FILE" ]; then
+        chown root:root "$IMM_FILE"
+        chmod 644 "$IMM_FILE"
+        chattr +i "$IMM_FILE" 2>/dev/null || true
+      fi
+    done
+  fi
+done
+for META_SEC in active_theme_meta.json wallpaper_config.json theme.json; do
+  if [ -f "${CASTIDO_HOME}/${META_SEC}" ]; then
+    chown "${ADMIN_USER}:${ADMIN_USER}" "${CASTIDO_HOME}/${META_SEC}"
+    chmod 600 "${CASTIDO_HOME}/${META_SEC}"
+  fi
+done
+
 echo "[5/5] Castido Kernel Isolation Setup Complete!"
 id "$ADMIN_USER"
 id "$GUEST_USER"
