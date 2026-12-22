@@ -37,6 +37,7 @@ class CastidoAppsConfig {
 }
 
 class CastidoAppsManager {
+  static String? pendingAptPrefill;
   static const Set<String> protectedCorePackages = {
     'systemd',
     'systemd-sysv',
@@ -280,6 +281,10 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
   @override
   void initState() {
     super.initState();
+    if (CastidoAppsManager.pendingAptPrefill != null) {
+      _aptCtrl.text = CastidoAppsManager.pendingAptPrefill!;
+      CastidoAppsManager.pendingAptPrefill = null;
+    }
     _reload();
   }
 

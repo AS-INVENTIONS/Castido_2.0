@@ -502,6 +502,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 'name': app['name'] ?? 'App',
                 'icon': app['icon'] ?? 'play',
                 'iconPath': resolvedPath,
+                'package': (app['package'] ?? app['name'] ?? '').toString().toLowerCase().trim(),
                 'color': _parseColor(app['color'], fallback: _accentColor),
                 'cmd': app['command'] ?? '',
               };
@@ -523,6 +524,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 'name': pName,
                 'icon': p['icon'] ?? 'apps',
                 'iconPath': pIconPath,
+                'package': (p['package'] ?? pName).toString().toLowerCase().trim(),
                 'color': _accentColor,
                 'cmd': p['command'] ?? '',
               });
@@ -873,6 +875,15 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     Widget imgWidget;
     if (activeBgImg.startsWith('http')) {
       imgWidget = Image.network(
+        activeBgImg,
+        fit: fit,
+        alignment: align,
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+    } else if (activeBgImg.startsWith('assets/') || !File(activeBgImg).existsSync()) {
+      imgWidget = Image.asset(
         activeBgImg,
         fit: fit,
         alignment: align,
@@ -2076,9 +2087,11 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
 
     if (cmd.isNotEmpty) {
-      // Smart App-Install Rule: If app is not installed, open App Store!
+      // Smart App-Install Rule: If app is not installed, pre-fill package in App Store!
       if (!cmd.startsWith('http') && !_isCommandInstalled(cmd)) {
-        CastidoLogger.warn('App not installed on system: ${app['name']} ($cmd)');
+        final pkg = (app['package'] ?? app['name'] ?? '').toString().toLowerCase().split(' ').first;
+        CastidoAppsManager.pendingAptPrefill = pkg;
+        CastidoLogger.warn('App not installed: ${app['name']}, pre-filling apt with: $pkg');
         _notify("${app['name']} is not installed. Opening App Store...");
         _requestOpenConsole(tab: 'apps');
         return;
