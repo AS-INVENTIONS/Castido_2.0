@@ -166,7 +166,7 @@ class CastidoProfileManager {
   }
 
   Future<bool> verifyAdminPassword(String password) async {
-    if (!hasAdminPassword) return true;
+    if (!hasAdminPassword) return false;
     try {
       final salt = base64Decode(adminPasswordSalt);
       final h = await _deriveHash(password, salt);

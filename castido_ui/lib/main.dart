@@ -1367,8 +1367,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
   }
 
-  Future<void> _requestOpenConsole({String tab = 'console', bool asGuest = false, bool forceAdmin = false}) async {
-    final bool guestTrigger = !forceAdmin && (asGuest || _isRecentGuestPointer());
+  Future<void> _requestOpenConsole({
+    String tab = 'console',
+    bool asGuest = false,
+    bool forceAdmin = false,
+    bool requirePasswordUnlock = false,
+  }) async {
+    final bool guestTrigger = !forceAdmin && !requirePasswordUnlock && (asGuest || _isRecentGuestPointer());
     if (guestTrigger) {
       final norm = tab.trim().toLowerCase();
       if (const {'console', 'guest', 'profile', 'logs'}.contains(norm)) {
@@ -1387,8 +1392,45 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       return;
     }
 
-    _consoleIsGuestMode = false;
-    if (!_profileManager.lockConsoleWithPassword || !_profileManager.hasAdminPassword) {
+    if (requirePasswordUnlock && !_profileManager.hasAdminPassword) {
+      _triggerPermissionDenied('Admin Unlock Blocked: Admin Password Not Set');
+      await showDialog(
+        context: context,
+        builder: (ctx) {
+          return AlertDialog(
+            backgroundColor: const Color(0xFF0B1120),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: Colors.amber, width: 1.2),
+            ),
+            title: const Row(
+              children: [
+                Icon(Icons.shield_rounded, color: Colors.amber),
+                SizedBox(width: 8),
+                Text('Security Block', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              ],
+            ),
+            content: const Text(
+              'Admin Password is not configured. Auto-unlock from Guest Mode is blocked for security. '
+              'Set an Admin Password from the physical Host (F12 / Ctrl+D) before using Admin Unlock.',
+              style: TextStyle(color: Colors.white70, fontSize: 13.5),
+            ),
+            actions: [
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ],
+          );
+        },
+      );
+      return;
+    }
+
+    final bool mustPromptPassword = _profileManager.hasAdminPassword &&
+        (requirePasswordUnlock || _profileManager.lockConsoleWithPassword);
+    if (!mustPromptPassword) {
       setState(() {
         _consoleIsGuestMode = false;
         _consoleInitialTab = tab;
@@ -1399,11 +1441,38 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
     final ctrl = TextEditingController();
     String? errText;
+    bool isVerifying = false;
     await showDialog(
       context: context,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDlg) {
+            Future<void> submitUnlock() async {
+              if (isVerifying) return;
+              setDlg(() {
+                isVerifying = true;
+                errText = null;
+              });
+              final ok = await _profileManager.verifyAdminPassword(ctrl.text);
+              if (!ctx.mounted) return;
+              if (ok) {
+                Navigator.pop(ctx);
+                if (mounted) {
+                  setState(() {
+                    _consoleIsGuestMode = false;
+                    _consoleInitialTab = tab;
+                    _showDebugConsole = true;
+                  });
+                }
+              } else {
+                CastidoLogger.warn('Admin Unlock failed: incorrect password');
+                setDlg(() {
+                  isVerifying = false;
+                  errText = 'Incorrect Password';
+                });
+              }
+            }
+
             return AlertDialog(
               backgroundColor: const Color(0xFF0B1120),
               shape: RoundedRectangleBorder(
@@ -1424,6 +1493,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                     controller: ctrl,
                     autofocus: true,
                     obscureText: true,
+                    enabled: !isVerifying,
                     style: const TextStyle(color: Colors.white),
                     decoration: InputDecoration(
                       hintText: 'Enter Admin Password',
@@ -1433,40 +1503,19 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                       fillColor: const Color(0xFF131D33),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
                     ),
-                    onSubmitted: (_) async {
-                      if (await _profileManager.verifyAdminPassword(ctrl.text)) {
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          setState(() {
-                            _consoleInitialTab = tab;
-                            _showDebugConsole = true;
-                          });
-                        }
-                      } else {
-                        setDlg(() => errText = 'Incorrect Password');
-                      }
-                    },
+                    onSubmitted: (_) => submitUnlock(),
                   ),
                 ],
               ),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel', style: TextStyle(color: Colors.white60))),
+                TextButton(
+                  onPressed: isVerifying ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
+                ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(backgroundColor: _accentColor, foregroundColor: Colors.black),
-                  onPressed: () async {
-                    if (await _profileManager.verifyAdminPassword(ctrl.text)) {
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (mounted) {
-                        setState(() {
-                          _consoleInitialTab = tab;
-                          _showDebugConsole = true;
-                        });
-                      }
-                    } else {
-                      setDlg(() => errText = 'Incorrect Password');
-                    }
-                  },
-                  child: const Text('Unlock', style: TextStyle(fontWeight: FontWeight.bold)),
+                  onPressed: isVerifying ? null : submitUnlock,
+                  child: Text(isVerifying ? 'Checking...' : 'Unlock', style: const TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
             );
@@ -3305,11 +3354,12 @@ _requestOpenConsole(tab: 'guest');
                   isGuestSession: _consoleIsGuestMode,
                   guestAllowThemes: _guestManager.config.allowThemes,
                   onRequestAdminUnlock: () async {
-                    setState(() {
-                      _showDebugConsole = false;
-                      _consoleIsGuestMode = false;
-                    });
-                    await _requestOpenConsole(tab: 'console', asGuest: false, forceAdmin: true);
+                    await _requestOpenConsole(
+                      tab: 'console',
+                      asGuest: false,
+                      forceAdmin: true,
+                      requirePasswordUnlock: true,
+                    );
                   },
                   onAppsChanged: () => _loadExternalJsonTheme(),
                   onShowPairingQrOnTv: () {
