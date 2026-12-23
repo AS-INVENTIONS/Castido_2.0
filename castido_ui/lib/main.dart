@@ -2208,7 +2208,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
     if (kind == 'scroll') {
       final btn = (data['dir'] ?? 'down').toString().toLowerCase() == 'up' ? '4' : '5';
-      await Process.run('xdotool', ['click', '--clearmodifiers', '--repeat', '3', btn]);
+      await Process.run('xdotool', ['click', '--clearmodifiers', '--repeat', '6', btn]);
       return true;
     } else if (kind == 'click') {
       final btn = ((data['button'] as num?)?.toInt() ?? 1) == 3 ? 3 : 1;

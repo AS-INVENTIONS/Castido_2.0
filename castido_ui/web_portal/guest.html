@@ -483,10 +483,10 @@ function playWheelTick() {
     const osc = _tickCtx.createOscillator();
     const gain = _tickCtx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(1150, now);
-    osc.frequency.exponentialRampToValueAtTime(280, now + 0.016);
-    gain.gain.setValueAtTime(0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
+    osc.frequency.setValueAtTime(1400, now);
+    osc.frequency.exponentialRampToValueAtTime(320, now + 0.022);
+    gain.gain.setValueAtTime(0.35, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.026);
     osc.connect(gain);
     gain.connect(_tickCtx.destination);
     osc.start(now);
