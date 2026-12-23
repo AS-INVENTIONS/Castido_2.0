@@ -727,18 +727,31 @@ window.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       const curY = e.touches[0].clientY;
       const dy = curY - stripStartY;
-      if (Math.abs(dy) > 10) {
-        gMouse({ kind: 'scroll', dir: dy < 0 ? 'down' : 'up' });
+      if (Math.abs(dy) > 8) {
+        sendWsScroll(dy < 0 ? 'down' : 'up');
         stripStartY = curY;
       }
     }, { passive: false });
     strip.addEventListener('touchend', () => { stripStartY = null; });
   }
   area.addEventListener('touchcancel', endPointer);
+  let isTouchDevice = false;
   let mouseDown = false;
-  area.addEventListener('mousedown', (e) => { mouseDown = true; startPointer(e.clientX, e.clientY); });
+  area.addEventListener('touchstart', () => { isTouchDevice = true; }, { passive: true });
+  area.addEventListener('touchend', (e) => {
+    // Prevent mobile browser from synthesizing a second click via mouseup
+    e.preventDefault();
+  }, { passive: false });
+  area.addEventListener('mousedown', (e) => {
+    if (isTouchDevice) return;
+    mouseDown = true;
+    startPointer(e.clientX, e.clientY);
+  });
   window.addEventListener('mousemove', (e) => { if (mouseDown) movePointer(e.clientX, e.clientY); });
-  window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; endPointer(); } });
+  window.addEventListener('mouseup', () => {
+    if (isTouchDevice) return;
+    if (mouseDown) { mouseDown = false; endPointer(); }
+  });
 })();
 
 async function gWallpaper() {

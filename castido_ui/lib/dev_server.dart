@@ -344,7 +344,7 @@ class CastidoDevServer {
           } else if (s.startsWith('s:')) {
             final dir = s.substring(2).trim();
             final btn = dir == 'up' ? '4' : '5';
-            Process.run('xdotool', ['click', btn]);
+            Process.run('xdotool', ['click', '--clearmodifiers', btn]);
           }
         });
       } catch (_) {}

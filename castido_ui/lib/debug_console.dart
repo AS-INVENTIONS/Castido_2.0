@@ -2169,18 +2169,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        if (widget.onRequestAdminUnlock != null)
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: widget.accentColor,
-                              side: BorderSide(color: widget.accentColor.withOpacity(0.6)),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                            ),
-                            onPressed: widget.onRequestAdminUnlock,
-                            icon: const Icon(Icons.lock_open_rounded, size: 15),
-                            label: const Text('Admin Unlock', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                          ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                       ],
                       IconButton(
                         onPressed: widget.onClose,

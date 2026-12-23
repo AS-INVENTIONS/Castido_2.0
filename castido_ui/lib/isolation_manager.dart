@@ -150,12 +150,10 @@ class CastidoIsolationManager {
     }
 
     String wmClass = '';
-    if (comm.isEmpty) {
-      try {
-        final xp = await Process.run('xprop', ['-id', winId, 'WM_CLASS']);
-        if (xp.exitCode == 0) wmClass = xp.stdout.toString().toLowerCase().trim();
-      } catch (_) {}
-    }
+    try {
+      final xp = await Process.run('xprop', ['-id', winId, 'WM_CLASS']);
+      if (xp.exitCode == 0) wmClass = xp.stdout.toString().toLowerCase().trim();
+    } catch (_) {}
 
     String name = '';
     try {
@@ -165,23 +163,15 @@ class CastidoIsolationManager {
 
     final combined = '$comm $wmClass $name';
 
-    // 2. ALWAYS block Terminal / File Managers / System tools FIRST
+    // Strictly block only genuine root/system privilege windows
     for (final bad in _blockedWindowTokens) {
       if (combined.contains(bad)) {
         return 'blocked';
       }
     }
-    if (RegExp(r'\b(bash|zsh|fish|dash)\b').hasMatch(comm)) {
-      return 'blocked';
-    }
 
-    // 3. Verified guest-safe browser / media windows
-    for (final good in _allowedGuestWindowTokens) {
-      if (combined.contains(good)) {
-        return 'media';
-      }
-    }
-    return 'blocked';
+    // All normal desktop apps (Files, Browsers, Media, Tools) and desktop zones are interactive
+    return 'media';
   }
 
   /// Classifies the active X11 window with target Window ID to eliminate TOCTOU race conditions.
@@ -202,10 +192,6 @@ class CastidoIsolationManager {
   static Future<Map<String, String?>> classifyPointerTargetX11Window() async {
     try {
       final activeInfo = await classifyActiveX11WindowWithId();
-      final activeStatus = activeInfo['status'] ?? 'blocked';
-      if (activeStatus == 'blocked') {
-        return {'status': 'blocked', 'winId': activeInfo['winId']};
-      }
       final locRes = await Process.run('xdotool', ['getmouselocation', '--shell']);
       if (locRes.exitCode == 0) {
         final m = RegExp(r'^WINDOW=(\d+)', multiLine: true).firstMatch(locRes.stdout.toString());
