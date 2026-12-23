@@ -127,6 +127,15 @@ class CastidoDevServer {
     );
   }
 
+  static bool _constantTimeEq(String a, String b) {
+    if (a.length != b.length) return false;
+    int diff = 0;
+    for (int i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
+
   bool _isAdminAuthorized(HttpRequest req) {
     final devId = req.headers.value('x-castido-device-id');
     final sessTok = req.headers.value('x-castido-session-token');
@@ -134,8 +143,13 @@ class CastidoDevServer {
       return true;
     }
     if (!profileManager.allowLegacyDevToken || adminToken.isEmpty) return false;
-    final hdr = req.headers.value('x-castido-admin-token') ?? req.uri.queryParameters['admin_token'] ?? '';
-    return hdr == adminToken;
+    final hdr = req.headers.value('x-castido-admin-token') ?? '';
+    final authed = hdr.isNotEmpty && _constantTimeEq(hdr.trim(), adminToken.trim());
+    if (!authed) {
+      final clientIp = req.connectionInfo?.remoteAddress.address ?? 'unknown';
+      _rateLimiter.recordFailedAuth(clientIp);
+    }
+    return authed;
   }
 
   Future<void> _sendForbiddenAdmin(HttpResponse res) async {
@@ -170,7 +184,7 @@ class CastidoDevServer {
       return err;
     }
     try {
-      const r = await fetch('/api/guest/status?token=' + encodeURIComponent(token));
+      const r = await fetch('/api/guest/status', { headers: hdrs() });
       const d = await r.json();
       lastStatus = d;
       listeners.forEach(fn => fn(d));
@@ -424,7 +438,7 @@ class CastidoDevServer {
         }
       } else if (req.method == 'POST' && path == '/api/guest/batch') {
         res.headers.contentType = ContentType.json;
-        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        final tok = req.headers.value('x-castido-guest-token');
         if (!guestManager.isTokenValid(tok)) {
           res.statusCode = HttpStatus.forbidden;
           res.write(jsonEncode({'ok': false, 'error': 'Guest session disabled or expired'}));
@@ -475,7 +489,7 @@ class CastidoDevServer {
         }
       } else if (req.method == 'POST' && path == '/api/guest/action') {
         res.headers.contentType = ContentType.json;
-        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        final tok = req.headers.value('x-castido-guest-token');
         if (!guestManager.isTokenValid(tok)) {
           res.statusCode = HttpStatus.forbidden;
           res.write(jsonEncode({'ok': false, 'error': 'Guest session disabled or expired'}));
@@ -499,7 +513,7 @@ class CastidoDevServer {
         }
       } else if (req.method == 'POST' && path == '/api/guest/mouse') {
         res.headers.contentType = ContentType.json;
-        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        final tok = req.headers.value('x-castido-guest-token');
         if (!guestManager.isTokenValid(tok) || !guestManager.config.allowTouchpad) {
           res.statusCode = HttpStatus.forbidden;
           CastidoLogger.warn('Security: Guest Mouse/Touchpad disabled by Admin (403)');
@@ -565,7 +579,7 @@ class CastidoDevServer {
         }
       } else if (req.method == 'POST' && path == '/api/guest/keyboard') {
         res.headers.contentType = ContentType.json;
-        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        final tok = req.headers.value('x-castido-guest-token');
         if (!guestManager.isTokenValid(tok) || !guestManager.config.allowKeyboard) {
           res.statusCode = HttpStatus.forbidden;
           res.write(jsonEncode({'ok': false, 'error': 'Keyboard disabled for guests'}));
@@ -586,7 +600,7 @@ class CastidoDevServer {
         }
       } else if (req.method == 'POST' && path == '/api/guest/preset') {
         res.headers.contentType = ContentType.json;
-        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        final tok = req.headers.value('x-castido-guest-token');
         if (!guestManager.isTokenValid(tok) || !guestManager.config.allowThemes) {
           res.statusCode = HttpStatus.forbidden;
           res.write(jsonEncode({'ok': false, 'error': 'Theme switching disabled for guests'}));
@@ -608,7 +622,7 @@ class CastidoDevServer {
         }
       } else if (req.method == 'POST' && path == '/api/guest/wallpaper') {
         res.headers.contentType = ContentType.json;
-        final tok = req.headers.value('x-castido-guest-token') ?? req.uri.queryParameters['token'];
+        final tok = req.headers.value('x-castido-guest-token');
         if (!guestManager.isTokenValid(tok) || !guestManager.config.allowWallpaper) {
           res.statusCode = HttpStatus.forbidden;
           res.write(jsonEncode({'ok': false, 'error': 'Wallpaper disabled for guests'}));

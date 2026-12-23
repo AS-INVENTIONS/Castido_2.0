@@ -75,7 +75,16 @@ class CastidoGuestManager {
   static String _genToken() {
     final rnd = math.Random.secure();
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    return List.generate(8, (_) => chars[rnd.nextInt(chars.length)]).join();
+    return List.generate(16, (_) => chars[rnd.nextInt(chars.length)]).join();
+  }
+
+  static bool _constantTimeEq(String a, String b) {
+    if (a.length != b.length) return false;
+    int diff = 0;
+    for (int i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
   }
 
   File get _cfgFile => File(resolveCastidoPath('guest_config.json'));
@@ -174,7 +183,7 @@ class CastidoGuestManager {
   bool isTokenValid(String? token) {
     if (!config.enabled) return false;
     if (token == null || token.trim().isEmpty) return false;
-    return token.trim() == config.guestToken;
+    return _constantTimeEq(token.trim(), config.guestToken.trim());
   }
 
   String buildGuestRemoteUrl(String ip, int port) {

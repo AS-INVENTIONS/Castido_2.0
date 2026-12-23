@@ -436,7 +436,7 @@ async function syncStatus() {
     return;
   }
   try {
-    const r = await fetch('/api/guest/status?token=' + encodeURIComponent(token));
+    const r = await fetch('/api/guest/status', { headers: hdrs() });
     const d = await r.json();
     if (!r.ok || !d.ok) {
       setStatus('err', 'Session Ended');

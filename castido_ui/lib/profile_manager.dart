@@ -203,7 +203,8 @@ class CastidoProfileManager {
       secretBase64: secret,
       expiresAt: DateTime.now().add(const Duration(seconds: 120)),
     );
-    CastidoLogger.info('Crypto Pairing Window started (120s, code=$code)');
+    final maskedCode = code.length > 3 ? '${code.substring(0, 3)}*****' : '***';
+    CastidoLogger.info('Crypto Pairing Window started (120s, code=$maskedCode)');
     return activePairing!;
   }
 
