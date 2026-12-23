@@ -59,12 +59,13 @@ class CastidoCairoPill(Gtk.Window):
         self.win_h = 46
         self.cur_x = 0
         self.cur_y = 0
+        self.cur_alpha = 0.22
+        self.click_through = True
         self.is_shown = False
         self.hover_slot = None
         self.last_xid = None
         self.last_snap_cleanup = 0
 
-        # Button slot definitions (center x inside window)
         self.slots = [
             ('back', 32),
             ('home', 74),
@@ -104,15 +105,37 @@ class CastidoCairoPill(Gtk.Window):
         self.realize()
         self._emit_xid()
         self.load_state(force=True)
-        self.hide()
-        self.is_shown = False
+        self._apply_click_through(True)
+        self._show_at_pos()
 
         self.emit_raw('ready')
 
-        GLib.timeout_add(300, self.load_state)
-        GLib.timeout_add(55, self.update_proximity_and_visibility)
-        GLib.timeout_add(1100, self.capture_active_snapshot)
+        GLib.timeout_add(320, self.load_state)
+        GLib.timeout_add(70, self.update_proximity_and_visibility)
+        GLib.timeout_add(1200, self.capture_active_snapshot)
         GLib.timeout_add(2000, self.check_parent_alive)
+
+    def _apply_click_through(self, passthrough):
+        if passthrough == self.click_through and self.get_window() is not None:
+            return
+        self.click_through = passthrough
+        try:
+            self.input_shape_combine_region(cairo.Region() if passthrough else None)
+        except Exception:
+            pass
+
+    def _show_at_pos(self):
+        if not self.enabled or self.suppress or self.temp_hidden:
+            return
+        self.reposition()
+        if not self.is_shown:
+            self.show_all()
+            self.is_shown = True
+        self.move(self.cur_x, self.cur_y)
+        self._emit_xid()
+        gw = self.get_window()
+        if gw is not None:
+            gw.raise_()
 
     def _emit_xid(self):
         try:
@@ -165,12 +188,12 @@ class CastidoCairoPill(Gtk.Window):
         slot = self._slot_at(ev.x)
         if slot == 'close':
             self.temp_hidden = True
+            self._apply_click_through(True)
             if self.is_shown:
                 self.hide()
                 self.is_shown = False
             return True
         if slot in ('home', 'recent', 'qr'):
-            # Capture exact last frame of active app BEFORE switching to Castido!
             self.capture_active_snapshot()
         if slot in ('back', 'home', 'recent', 'qr'):
             self.emit_raw(slot)
@@ -182,6 +205,10 @@ class CastidoCairoPill(Gtk.Window):
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
 
+        a = max(0.0, min(1.0, self.cur_alpha))
+        if a <= 0.01:
+            return False
+
         pad_x, pad_y = 4, 4
         pw = self.win_w - pad_x * 2
         ph = self.win_h - pad_y * 2
@@ -192,38 +219,38 @@ class CastidoCairoPill(Gtk.Window):
 
         # Soft outer shadow
         rounded_rect(cr, pad_x, pad_y + 1, pw, ph, r)
-        cr.set_source_rgba(0, 0, 0, 0.38)
+        cr.set_source_rgba(0, 0, 0, 0.36 * a)
         cr.fill()
 
-        # Glass dark pill fill
+        # Glass dark pill fill (native Cairo alpha — smooth on ALL compositors!)
         rounded_rect(cr, pad_x, pad_y, pw, ph, r)
-        cr.set_source_rgba(br, bg, bb, 0.88)
+        cr.set_source_rgba(br, bg, bb, 0.88 * a)
         cr.fill_preserve()
 
-        # Accent border (matches original Castido pill)
-        cr.set_source_rgba(ar, ag, ab, 0.55)
+        # Accent border
+        cr.set_source_rgba(ar, ag, ab, 0.58 * a)
         cr.set_line_width(1.25)
         cr.stroke()
 
         cy = self.win_h / 2.0
 
-        # Vertical dividers matching original pill
-        cr.set_source_rgba(1, 1, 1, 0.14)
+        # Vertical dividers
+        cr.set_source_rgba(1, 1, 1, 0.14 * a)
         cr.set_line_width(1.0)
         for dx in (143, 195):
             cr.move_to(dx, cy - 9)
             cr.line_to(dx, cy + 9)
             cr.stroke()
 
-        # Hover circle highlight
-        if self.hover_slot is not None:
+        # Hover highlight
+        if self.hover_slot is not None and a > 0.35:
             for name, cx in self.slots:
                 if name == self.hover_slot:
                     cr.arc(cx, cy, 15, 0, 2 * math.pi)
                     if name == 'close':
-                        cr.set_source_rgba(1.0, 0.32, 0.32, 0.22)
+                        cr.set_source_rgba(1.0, 0.32, 0.32, 0.24 * a)
                     else:
-                        cr.set_source_rgba(1, 1, 1, 0.13)
+                        cr.set_source_rgba(1, 1, 1, 0.14 * a)
                     cr.fill()
                     break
 
@@ -232,7 +259,7 @@ class CastidoCairoPill(Gtk.Window):
 
         # 1) Back arrow (<-)
         bx = 32
-        cr.set_source_rgba(1, 1, 1, 0.92)
+        cr.set_source_rgba(1, 1, 1, 0.92 * a)
         cr.set_line_width(2.0)
         cr.move_to(bx + 6, cy)
         cr.line_to(bx - 6, cy)
@@ -241,9 +268,9 @@ class CastidoCairoPill(Gtk.Window):
         cr.line_to(bx - 1, cy + 5)
         cr.stroke()
 
-        # 2) Home icon (in theme accent color)
+        # 2) Home icon (accent color)
         hx = 74
-        cr.set_source_rgba(ar, ag, ab, 1.0)
+        cr.set_source_rgba(ar, ag, ab, 1.0 * a)
         cr.set_line_width(1.9)
         cr.move_to(hx - 7, cy - 0.5)
         cr.line_to(hx, cy - 7)
@@ -255,9 +282,9 @@ class CastidoCairoPill(Gtk.Window):
         cr.line_to(hx + 5, cy - 1)
         cr.stroke()
 
-        # 3) Recent Apps stacked layers icon (matches Icons.layers_rounded)
+        # 3) Recent Apps stacked layers
         lx = 116
-        cr.set_source_rgba(1, 1, 1, 0.92)
+        cr.set_source_rgba(1, 1, 1, 0.92 * a)
         cr.set_line_width(1.7)
         cr.move_to(lx, cy - 7)
         cr.line_to(lx + 7.5, cy - 2.5)
@@ -270,10 +297,10 @@ class CastidoCairoPill(Gtk.Window):
         cr.line_to(lx + 7.2, cy + 2.2)
         cr.stroke()
 
-        # 4) Green mini QR icon (matches Icons.qr_code_2_rounded)
+        # 4) Green mini QR icon
         qx = 170
         gr, gg, gb = (0.22, 0.937, 0.49)
-        cr.set_source_rgba(gr, gg, gb, 0.98)
+        cr.set_source_rgba(gr, gg, gb, 0.98 * a)
         cr.set_line_width(1.4)
         for ox, oy in ((-6.5, -6.5), (1.5, -6.5), (-6.5, 1.5)):
             rounded_rect(cr, qx + ox, cy + oy, 5, 5, 1.0)
@@ -283,9 +310,12 @@ class CastidoCairoPill(Gtk.Window):
         cr.rectangle(qx + 4.8, cy + 1.8, 1.6, 1.6)
         cr.fill()
 
-        # 5) Subtle X temp-hide button (opposite to Back arrow)
+        # 5) Subtle X temp-hide button
         xx = 218
-        cr.set_source_rgba(1.0, 0.42, 0.42, 0.95) if self.hover_slot == 'close' else cr.set_source_rgba(1, 1, 1, 0.55)
+        if self.hover_slot == 'close':
+            cr.set_source_rgba(1.0, 0.42, 0.42, 0.95 * a)
+        else:
+            cr.set_source_rgba(1, 1, 1, 0.55 * a)
         cr.set_line_width(1.8)
         cr.move_to(xx - 4.5, cy - 4.5)
         cr.line_to(xx + 4.5, cy + 4.5)
@@ -312,8 +342,9 @@ class CastidoCairoPill(Gtk.Window):
             x, y = gx + (sw - self.win_w) // 2, gy + 12
         else:
             x, y = gx + (sw - self.win_w) // 2, gy + sh - self.win_h - 14
-        self.cur_x, self.cur_y = x, y
-        self.move(x, y)
+        if (x, y) != (self.cur_x, self.cur_y):
+            self.cur_x, self.cur_y = x, y
+            self.move(x, y)
 
     def load_state(self, force=False):
         try:
@@ -364,22 +395,24 @@ class CastidoCairoPill(Gtk.Window):
                     self.temp_hidden = False
                 return True
 
-            # Completely hidden when far away => ZERO watermark, ZERO click blocking!
-            if dist > 220:
-                if self.is_shown:
-                    self.hide()
-                    self.is_shown = False
-                return True
-
-            op = 1.0 if dist <= 80 else max(0.06, 1.0 - (dist - 80.0) / 140.0)
             if not self.is_shown:
-                self.reposition()
-                self.set_opacity(round(op, 2))
-                self.show_all()
-                self._emit_xid()
-                self.is_shown = True
+                self._show_at_pos()
+
+            # Smooth Cairo alpha: 0.22 faint visible anchor when far (100% click-through!) -> 1.0 near
+            if dist <= 85:
+                next_alpha = 1.0
+            elif dist >= 240:
+                next_alpha = 0.22
             else:
-                self.set_opacity(round(op, 2))
+                next_alpha = 0.22 + 0.78 * (1.0 - (dist - 85.0) / 155.0)
+
+            # Click-through whenever cursor is not near the pill (NEVER blocks app buttons underneath!)
+            self._apply_click_through(dist > 165)
+
+            if abs(next_alpha - self.cur_alpha) > 0.03:
+                self.cur_alpha = next_alpha
+                self.area.queue_draw()
+
             gw = self.get_window()
             if gw is not None:
                 gw.raise_()
@@ -415,21 +448,22 @@ class CastidoCairoPill(Gtk.Window):
 
     def capture_active_snapshot(self):
         try:
-            out = subprocess.check_output(
-                ['xdotool', 'getactivewindow'],
-                stderr=subprocess.DEVNULL,
-                timeout=0.35,
-            ).decode('utf-8', 'ignore').strip()
-            if not out:
+            screen = Gdk.Screen.get_default()
+            display = Gdk.Display.get_default()
+            root = Gdk.get_default_root_window()
+            if screen is None or display is None or root is None:
                 return True
-            xid = int(out)
+            active = screen.get_active_window()
+            if active is None or not isinstance(active, GdkX11.X11Window):
+                return True
+            xid = active.get_xid()
             if xid <= 0 or (self.last_xid and xid == self.last_xid):
                 return True
             try:
                 pid_out = subprocess.check_output(
                     ['xdotool', 'getwindowpid', str(xid)],
                     stderr=subprocess.DEVNULL,
-                    timeout=0.3,
+                    timeout=0.25,
                 ).decode('utf-8', 'ignore').strip()
                 apid = int(pid_out) if pid_out else 0
                 if apid in (self.castido_pid, os.getpid()):
@@ -440,7 +474,7 @@ class CastidoCairoPill(Gtk.Window):
                 wclass = subprocess.check_output(
                     ['xprop', '-id', str(xid), 'WM_CLASS'],
                     stderr=subprocess.DEVNULL,
-                    timeout=0.3,
+                    timeout=0.25,
                 ).decode('utf-8', 'ignore').lower()
                 if any(d in wclass for d in DESKTOP_CLASS_TOKENS):
                     return True
@@ -450,7 +484,7 @@ class CastidoCairoPill(Gtk.Window):
                 title = subprocess.check_output(
                     ['xdotool', 'getwindowname', str(xid)],
                     stderr=subprocess.DEVNULL,
-                    timeout=0.3,
+                    timeout=0.25,
                 ).decode('utf-8', 'ignore').lower().strip()
                 if title in ('desktop', 'castido 2.0 - universal os', 'castido 2.0'):
                     return True
@@ -459,17 +493,15 @@ class CastidoCairoPill(Gtk.Window):
             except Exception:
                 pass
 
-            display = Gdk.Display.get_default()
-            if display is None:
+            # Root-cropped composited capture: works cleanly for Nemo Files, Firefox, YouTube, Terminal!
+            _, ox, oy = active.get_origin()
+            rx = max(0, ox)
+            ry = max(0, oy)
+            rw = min(active.get_width(), root.get_width() - rx)
+            rh = min(active.get_height(), root.get_height() - ry)
+            if rw < 120 or rh < 90:
                 return True
-            foreign = GdkX11.X11Window.foreign_new_for_display(display, xid)
-            if foreign is None:
-                return True
-            w = foreign.get_width()
-            h = foreign.get_height()
-            if w < 120 or h < 90:
-                return True
-            pb = Gdk.pixbuf_get_from_window(foreign, 0, 0, w, h)
+            pb = Gdk.pixbuf_get_from_window(root, rx, ry, rw, rh)
             if pb is None:
                 return True
             scaled = pb.scale_simple(320, 190, GdkPixbuf.InterpType.BILINEAR)
