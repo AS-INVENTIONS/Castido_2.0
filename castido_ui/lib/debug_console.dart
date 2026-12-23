@@ -2227,6 +2227,8 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                           homeAppNames: widget.homeAppNames,
                           isGuestSession: widget.isGuestSession,
                           guestAllowedApps: widget.guestManager.config.allowedApps,
+                          guestManager: widget.guestManager,
+                          onGuestChanged: widget.onGuestChanged,
                         ),
                       if (_activeTab == 'settings') _buildSettingsTab(),
                       if (!widget.isGuestSession && _activeTab == 'guest') _buildGuestTab(),

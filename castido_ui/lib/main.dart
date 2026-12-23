@@ -1379,33 +1379,46 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
 
     if (requirePasswordUnlock && !_profileManager.hasAdminPassword) {
-      _triggerPermissionDenied('Admin Unlock Blocked: Admin Password Not Set');
       await showDialog(
         context: context,
+        barrierDismissible: false,
         builder: (ctx) {
           return AlertDialog(
             backgroundColor: const Color(0xFF0B1120),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(color: Colors.amber, width: 1.2),
+              side: BorderSide(color: _accentColor.withOpacity(0.6)),
             ),
-            title: const Row(
+            title: Row(
               children: [
-                Icon(Icons.shield_rounded, color: Colors.amber),
-                SizedBox(width: 8),
-                Text('Security Block', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                Icon(Icons.admin_panel_settings_rounded, color: _accentColor),
+                const SizedBox(width: 8),
+                const Text('Admin Console Access', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
               ],
             ),
             content: const Text(
-              'Admin Password is not configured. Auto-unlock from Guest Mode is blocked for security. '
-              'Set an Admin Password from the physical Host (F12 / Ctrl+D) before using Admin Unlock.',
+              'No Admin Password is set on this TV. Would you like to enter the Admin Console?\n\n'
+              '(Tip: You can set an Admin Password in Settings to lock this console anytime).',
               style: TextStyle(color: Colors.white70, fontSize: 13.5),
             ),
             actions: [
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
+              TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('OK', style: TextStyle(fontWeight: FontWeight.bold)),
+                child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: _accentColor, foregroundColor: Colors.black),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  if (mounted) {
+                    setState(() {
+                      _consoleIsGuestMode = false;
+                      _consoleInitialTab = tab;
+                      _showDebugConsole = true;
+                    });
+                  }
+                },
+                child: const Text('Enter Admin Console', style: TextStyle(fontWeight: FontWeight.bold)),
               ),
             ],
           );
@@ -1430,6 +1443,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     bool isVerifying = false;
     await showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDlg) {

@@ -381,6 +381,8 @@ class CastidoAppsTab extends StatefulWidget {
   final List<String> homeAppNames;
   final bool isGuestSession;
   final List<String> guestAllowedApps;
+  final CastidoGuestManager? guestManager;
+  final VoidCallback? onGuestChanged;
 
   const CastidoAppsTab({
     super.key,
@@ -390,6 +392,8 @@ class CastidoAppsTab extends StatefulWidget {
     this.homeAppNames = const [],
     this.isGuestSession = false,
     this.guestAllowedApps = const ['YouTube', 'Browser', 'Media', 'Files', 'Facebook', 'Instagram'],
+    this.guestManager,
+    this.onGuestChanged,
   });
 
   @override
@@ -1076,15 +1080,37 @@ Categories=Utility;
                     icon: Icon(Icons.play_arrow_rounded, color: widget.accentColor, size: 20),
                   ),
                   if (!widget.isGuestSession) ...[
+                    if (widget.guestManager != null)
+                      Builder(builder: (ctx) {
+                        final bool isGuestAllowed = widget.guestManager!.isAppAllowed(app.name);
+                        return IconButton(
+                          tooltip: isGuestAllowed ? 'Permitted for Guest (Click to revoke)' : 'Disallowed for Guest (Click to permit)',
+                          onPressed: () async {
+                            final list = List<String>.from(widget.guestManager!.config.allowedApps);
+                            if (isGuestAllowed) {
+                              list.removeWhere((a) => a.toLowerCase() == app.name.toLowerCase());
+                            } else {
+                              list.add(app.name);
+                            }
+                            await widget.guestManager!.updatePermissions(allowedApps: list);
+                            setState(() {});
+                            widget.onGuestChanged?.call();
+                          },
+                          icon: Icon(
+                            isGuestAllowed ? Icons.shield_rounded : Icons.shield_outlined,
+                            color: isGuestAllowed ? const Color(0xFF38EF7D) : Colors.white24,
+                            size: 19,
+                          ),
+                        );
+                      }),
                     IconButton(
-                      tooltip: isPinned ? 'Unpin from Home' : 'Pin to Home',
+                      tooltip: isPinned ? 'Pinned to Home (Click to Unpin)' : 'Pin to Home',
                       onPressed: () => _togglePin(app),
-                      icon: Icon(isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, color: isPinned ? const Color(0xFF38EF7D) : Colors.white54, size: 18),
-                    ),
-                    IconButton(
-                      tooltip: isHidden ? 'Show on Home' : 'Hide from Home',
-                      onPressed: () => _toggleHide(app),
-                      icon: Icon(isHidden ? Icons.visibility_off_rounded : Icons.visibility_outlined, color: isHidden ? Colors.amber : Colors.white38, size: 18),
+                      icon: Icon(
+                        isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                        color: isPinned ? const Color(0xFF38EF7D) : Colors.white24,
+                        size: 19,
+                      ),
                     ),
                     IconButton(
                       tooltip: 'Uninstall',

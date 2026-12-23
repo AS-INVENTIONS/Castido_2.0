@@ -29,28 +29,10 @@ class CastidoIsolationStatus {
 
 class CastidoIsolationManager {
   static const List<String> _blockedWindowTokens = [
-    'terminal',
-    'xterm',
-    'konsole',
-    'alacritty',
-    'kitty',
-    'tilix',
-    'terminator',
-    'urxvt',
-    'rxvt',
-    'qterminal',
-    'st-256color',
-    'thunar',
-    'nemo',
-    'nautilus',
-    'pcmanfm',
-    'dolphin',
     'synaptic',
     'gparted',
     'lxpolkit',
     'polkit',
-    'zenity',
-    'nm-connection-editor',
   ];
 
   static const List<String> _allowedGuestWindowTokens = [
@@ -62,14 +44,16 @@ class CastidoIsolationManager {
     'vlc',
     'kodi',
     'youtube',
-  ];
-
-  static const List<String> _blockedGuestCmdTokens = [
+    'thunar',
+    'nautilus',
+    'pcmanfm',
     'terminal',
     'xterm',
-    'konsole',
-    'alacritty',
-    'kitty',
+  ];
+
+  // Only genuinely destructive root/system escalation commands are blocked at OS gate.
+  // All desktop apps (Files, Terminal, Media) are 100% controlled by Admin via Allowed Apps!
+  static const List<String> _blockedGuestCmdTokens = [
     'pkexec',
     'sudo',
     'su ',
@@ -79,13 +63,6 @@ class CastidoIsolationManager {
     'reboot',
     'poweroff',
     'shutdown',
-    'thunar',
-    'nemo',
-    'nautilus',
-    'pcmanfm',
-    'xdg-open',
-    'bash',
-    'sh ',
   ];
 
   static CastidoIsolationStatus inspectSync() {
