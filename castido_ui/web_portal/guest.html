@@ -192,20 +192,69 @@
   .mode-tab.active { background: linear-gradient(135deg, #00a3ff, #00f5d4); color: #04101f; }
   .close-btn { padding: 7px 12px; font-size: 12px; border-radius: 10px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; cursor: pointer; }
 
-  .tp-wrap { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
-  .tp-wrap .touchpad { flex: 1; margin-bottom: 0; }
-  .scroll-strip {
-    width: 46px; border-radius: 18px;
-    background: radial-gradient(circle at center, #091a38 0%, #030814 100%);
-    border: 1px solid var(--border);
-    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-    padding: 8px 0; touch-action: none; user-select: none; cursor: ns-resize;
-    box-shadow: inset 0 0 16px rgba(0,0,0,0.7);
+  .drawer-body-wrap {
+    display: flex; gap: 10px; align-items: stretch; height: 225px; margin-bottom: 10px;
   }
-  .scroll-strip:active { border-color: var(--accent); background: rgba(0, 163, 255, 0.16); }
-  .scroll-arrow { font-size: 11px; color: var(--accent); font-weight: 900; }
-  .scroll-thumb { width: 18px; height: 32px; border-radius: 9px; background: rgba(56, 189, 248, 0.35); border: 1px solid #7ce8ff; }
-  .scroll-label { font-size: 8px; font-weight: 800; letter-spacing: 1.2px; color: var(--muted); transform: rotate(90deg); margin: 6px 0; }
+  .drawer-main-pane { flex: 1; min-width: 0; height: 100%; }
+  .drawer-main-pane > .pane-box { height: 100%; }
+  .tp-wrap { display: flex; gap: 8px; align-items: stretch; height: 100%; }
+  .tp-wrap .touchpad { flex: 1; margin-bottom: 0; height: 100%; }
+  .kb-live-card {
+    height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center;
+    background: radial-gradient(circle at center, #0a1730 0%, #040914 100%);
+    border-radius: 18px; border: 1px solid var(--border); padding: 14px 12px; text-align: center;
+    position: relative; overflow: hidden;
+  }
+  .kb-live-card.typing { border-color: #38ef7d; box-shadow: 0 0 18px rgba(56, 239, 125, 0.25); }
+  .kb-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #38ef7d; box-shadow: 0 0 8px #38ef7d; }
+  .kb-last {
+    font-size: 11px; color: #7dd3fc; font-family: monospace; min-height: 18px;
+    margin-bottom: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .native-kb-proxy {
+    position: fixed; bottom: 0; left: 0; width: 1px; height: 1px;
+    opacity: 0.001; border: none; outline: none; background: transparent; color: transparent;
+    caret-color: transparent; font-size: 16px; pointer-events: none;
+  }
+  .rotary-wheel-col {
+    width: 50px; height: 100%; display: flex; flex-direction: column; align-items: center;
+    user-select: none; touch-action: none;
+  }
+  .rotary-wheel-box {
+    width: 48px; height: 100%;
+    background: linear-gradient(90deg, #040812 0%, #0a162b 50%, #040812 100%);
+    border-radius: 16px; border: 1.5px solid var(--border);
+    box-shadow: inset 0 4px 12px rgba(0,0,0,0.85), 0 2px 6px rgba(0,0,0,0.5);
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    padding: 8px 0; cursor: ns-resize; overflow: hidden;
+  }
+  .rotary-wheel-box.spinning, .rotary-wheel-box:active {
+    border-color: var(--accent);
+    box-shadow: 0 0 14px rgba(0, 163, 255, 0.35), inset 0 3px 10px rgba(0,0,0,0.9);
+  }
+  .wheel-viewport {
+    width: 28px; height: 152px; border-radius: 12px; overflow: hidden;
+    border: 1px solid rgba(124, 232, 255, 0.35);
+    box-shadow: inset 0 14px 14px -8px rgba(0,0,0,0.95), inset 0 -14px 14px -8px rgba(0,0,0,0.95);
+    position: relative; background: #050b16;
+  }
+  .wheel-cylinder {
+    position: absolute; left: 0; right: 0; top: -28px; bottom: -28px;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      #10203b 0px,
+      #10203b 5px,
+      #050a14 5px,
+      #050a14 9px,
+      #38bdf8 9px,
+      #38bdf8 11px,
+      #050a14 11px,
+      #050a14 16px
+    );
+    background-position: 0px 0px;
+    will-change: background-position;
+  }
+  .wheel-txt { font-size: 8px; font-weight: 900; letter-spacing: 1px; color: #7dd3fc; line-height: 1.1; text-align: center; }
   .speed-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 6px; }
   .speed-label { font-size: 10.5px; font-weight: 800; color: #7dd3fc; letter-spacing: 0.8px; }
   .speed-val { font-size: 11.5px; font-weight: 800; color: #fff; min-width: 34px; font-family: monospace; }
@@ -322,47 +371,60 @@
     <button class="close-btn" onclick="closeInputDrawer()">▼ Hide</button>
   </div>
 
-  <div id="tpPane" class="hidden">
-    <div class="tp-wrap">
-      <div id="touchArea" class="touchpad">
-        <div id="touchOrb" class="touch-orb"></div>
-        <span>SLIDE: MOVE • TAP: CLICK • 2×: DBL</span>
+  <input id="nativeKbProxy" class="native-kb-proxy" type="text" inputmode="text"
+    autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true" />
+
+  <div class="drawer-body-wrap">
+    <div class="drawer-main-pane">
+      <div id="tpPane" class="pane-box hidden">
+        <div class="tp-wrap">
+          <div id="touchArea" class="touchpad">
+            <div id="touchOrb" class="touch-orb"></div>
+            <span>SLIDE: MOVE • TAP: CLICK • 2×: DBL</span>
+          </div>
+        </div>
       </div>
-      <div id="scrollStrip" class="scroll-strip">
-        <span class="scroll-arrow">▲</span>
-        <div class="scroll-thumb"></div>
-        <span class="scroll-label">SCROLL</span>
-        <span class="scroll-arrow">▼</span>
+
+      <div id="kbPane" class="pane-box hidden">
+        <div id="kbLiveCard" class="kb-live-card" onclick="focusNativeKb()">
+          <div style="display:flex; align-items:center; gap:6px; margin-bottom:6px;">
+            <span class="kb-dot"></span>
+            <span style="font-size:12px; font-weight:900; color:#fff; letter-spacing:0.7px;">LIVE TV KEYBOARD</span>
+          </div>
+          <div id="kbStatusTxt" style="font-size:11px; color:#94a3b8; margin-bottom:6px;">
+            Invisible WebSocket bridge to active TV text box
+          </div>
+          <div id="kbLastTxt" class="kb-last"></div>
+          <button type="button" class="primary" style="width:100%; max-width:220px; margin-bottom:10px;" onclick="event.stopPropagation(); focusNativeKb();">⌨ TAP TO TYPE LIVE</button>
+          <div class="row" style="width:100%; max-width:220px; gap:8px;">
+            <button type="button" class="act" style="flex:1;" onclick="event.stopPropagation(); sendWsKey('b');">⌫ Back</button>
+            <button type="button" class="act" style="flex:1;" onclick="event.stopPropagation(); sendWsKey('e');">↵ Enter</button>
+          </div>
+        </div>
       </div>
     </div>
-    <div class="speed-row">
-      <span class="speed-label">SPEED:</span>
-      <input id="speedSlider" type="range" min="0.5" max="3.0" step="0.25" value="1.5" oninput="updateSpeed(this.value)">
-      <span id="speedVal" class="speed-val">1.5×</span>
-    </div>
-    <div class="row">
-      <button class="act" onclick="gMouse({kind:'click',button:1})">Left</button>
-      <button class="act" onclick="gMouse({kind:'click',button:1,double:true})">2× Click</button>
-      <button class="act" onclick="gMouse({kind:'click',button:3})">Right</button>
-      <button class="act" onclick="gMouse({kind:'scroll',dir:'up'})">▲</button>
-      <button class="act" onclick="gMouse({kind:'scroll',dir:'down'})">▼</button>
+
+    <!-- Always-Visible 3D Virtual Rotary Mouse Wheel (Works in BOTH Touchpad & Keyboard modes!) -->
+    <div class="rotary-wheel-col">
+      <div id="rotaryWheel" class="rotary-wheel-box" title="Drag up/down to scroll">
+        <span class="wheel-txt">▲</span>
+        <div class="wheel-viewport">
+          <div id="wheelCyl" class="wheel-cylinder"></div>
+        </div>
+        <span class="wheel-txt">WHEEL<br>▼</span>
+      </div>
     </div>
   </div>
 
-  <div id="kbPane" class="hidden" style="text-align:center; padding:12px 6px;">
-    <input id="nativeKbProxy" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-      style="opacity:0.01; height:1px; width:1px; position:absolute; pointer-events:none;" />
-    <div style="font-size:12px; font-weight:800; color:#7dd3fc; margin-bottom:6px; letter-spacing:0.8px;">
-      📱 NATIVE MOBILE KEYBOARD
-    </div>
-    <div style="font-size:11px; color:#94a3b8; margin-bottom:12px;">
-      Types directly into TV Search, YouTube & Apps
-    </div>
-    <div class="row" style="justify-content:center; gap:8px;">
-      <button class="act" style="flex:1; font-weight:bold; background:#00a3ff24; color:#7dd3fc;" onclick="focusNativeKb()">⌨ Open Keys</button>
-      <button class="act" style="flex:1;" onclick="gKey('backspace','')">⌫ Backspace</button>
-      <button class="act" style="flex:1;" onclick="gKey('enter','')">↵ Enter</button>
-    </div>
+  <div class="speed-row">
+    <span class="speed-label">SPEED:</span>
+    <input id="speedSlider" type="range" min="0.5" max="3.0" step="0.25" value="1.5" oninput="updateSpeed(this.value)">
+    <span id="speedVal" class="speed-val">1.5×</span>
+  </div>
+  <div class="row">
+    <button class="act" onclick="gMouse({kind:'click',button:1})">Left</button>
+    <button class="act" onclick="gMouse({kind:'click',button:1,double:true})">2× Click</button>
+    <button class="act" onclick="gMouse({kind:'click',button:3})">Right</button>
   </div>
 </div>
 
@@ -398,7 +460,7 @@ function setStatus(cls, text) {
 }
 
 function ensureMouseWs() {
-  if (!token || !perms.allowTouchpad) return;
+  if (!token || (!perms.allowTouchpad && !perms.allowKeyboard)) return;
   if (mouseWs && (mouseWs.readyState === WebSocket.OPEN || mouseWs.readyState === WebSocket.CONNECTING)) return;
   try {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -415,7 +477,8 @@ function setDrawerMode(mode) {
   document.getElementById('kbPane').classList.toggle('hidden', mode !== 'keyboard');
   document.getElementById('tabTpBtn').classList.toggle('active', mode === 'touchpad');
   document.getElementById('tabKbBtn').classList.toggle('active', mode === 'keyboard');
-  if (mode === 'touchpad') ensureMouseWs();
+  ensureMouseWs();
+  if (mode === 'keyboard') focusNativeKb();
 }
 function openInputDrawer(mode) {
   buzz(10);
@@ -529,54 +592,198 @@ async function gKey(kind, val) {
   }
 }
 
-function kbBackspace() {
-  const el = document.getElementById('kbInput');
-  if (el.value.length > 0) {
-    el.value = el.value.slice(0, -1);
-    gKey('text', el.value);
+function sendWsScroll(dir) {
+  if (!perms.allowTouchpad) return;
+  ensureMouseWs();
+  if (mouseWs && mouseWs.readyState === WebSocket.OPEN) {
+    mouseWs.send('s:' + dir);
   } else {
-    gKey('backspace', '');
+    gMouse({ kind: 'scroll', dir: dir });
   }
 }
-function kbSendExternal() {
-  const el = document.getElementById('kbInput');
-  if (el.value) { buzz(10); gKey('send', el.value); }
-}
-function kbClear() {
-  document.getElementById('kbInput').value = '';
-  gKey('clear', '');
-}
-function kbPressChar(ch) {
-  const el = document.getElementById('kbInput');
-  el.value += ch;
-  gKey('text', el.value);
+
+function sendWsKey(sub) {
+  if (!perms.allowKeyboard) return;
+  ensureMouseWs();
+  if (mouseWs && mouseWs.readyState === WebSocket.OPEN) {
+    mouseWs.send('k:' + sub);
+  } else {
+    if (sub === 'b') gKey('backspace', '');
+    else if (sub === 'e') gKey('enter', '');
+    else if (sub.startsWith('t:')) gKey('text', sub.substring(2));
+  }
 }
 
-(function buildSoftKeyboard() {
-  const box = document.getElementById('softKbd');
-  if (!box) return;
-  const rows = [
-    ['q','w','e','r','t','y','u','i','o','p'],
-    ['a','s','d','f','g','h','j','k','l'],
-    ['z','x','c','v','b','n','m','⌫'],
-    ['SPACE','SEND','↵']
-  ];
-  rows.forEach(r => {
-    const rowEl = document.createElement('div');
-    rowEl.className = 'kbd-row';
-    r.forEach(k => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'kbd-key';
-      if (k === 'SPACE') { btn.classList.add('space'); btn.textContent = 'Space'; btn.onclick = () => kbPressChar(' '); }
-      else if (k === 'SEND') { btn.classList.add('wide'); btn.textContent = 'Send'; btn.onclick = kbSendExternal; }
-      else if (k === '⌫') { btn.classList.add('wide'); btn.textContent = '⌫'; btn.onclick = kbBackspace; }
-      else if (k === '↵') { btn.classList.add('wide'); btn.textContent = '↵'; btn.onclick = () => gKey('enter', ''); }
-      else { btn.textContent = k; btn.onclick = () => kbPressChar(k); }
-      rowEl.appendChild(btn);
-    });
-    box.appendChild(rowEl);
+const KB_SENTINEL = ' ';
+let kbPreviewBuf = '';
+let kbFlashTimer = null;
+
+function flashKbPreview(label) {
+  const el = document.getElementById('kbLastTxt');
+  const card = document.getElementById('kbLiveCard');
+  if (el) el.textContent = label;
+  if (card) card.classList.add('typing');
+  clearTimeout(kbFlashTimer);
+  kbFlashTimer = setTimeout(() => { if (card) card.classList.remove('typing'); }, 450);
+}
+
+function resetKbSentinel(p) {
+  p.value = KB_SENTINEL;
+  try { p.setSelectionRange(KB_SENTINEL.length, KB_SENTINEL.length); } catch (_) {}
+}
+
+function focusNativeKb() {
+  ensureMouseWs();
+  const p = document.getElementById('nativeKbProxy');
+  if (!p) return;
+  resetKbSentinel(p);
+  p.focus({ preventScroll: true });
+  const st = document.getElementById('kbStatusTxt');
+  if (st) st.textContent = 'Connected — typing goes live to TV';
+}
+
+(function initNativeKbListener() {
+  const p = document.getElementById('nativeKbProxy');
+  if (!p) return;
+  let lastHandledBackspaceAt = 0;
+
+  p.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      buzz(8);
+      sendWsKey('e');
+      kbPreviewBuf = '';
+      flashKbPreview('↵ Enter sent');
+      resetKbSentinel(p);
+    } else if (e.key === 'Backspace') {
+      e.preventDefault();
+      lastHandledBackspaceAt = Date.now();
+      buzz(5);
+      sendWsKey('b');
+      kbPreviewBuf = kbPreviewBuf.slice(0, -1);
+      flashKbPreview(kbPreviewBuf ? ('Live: ' + kbPreviewBuf) : '⌫ Backspace');
+      resetKbSentinel(p);
+    }
   });
+
+  p.addEventListener('beforeinput', (e) => {
+    if (e.inputType === 'deleteContentBackward') {
+      if (Date.now() - lastHandledBackspaceAt < 40) return;
+      e.preventDefault();
+      lastHandledBackspaceAt = Date.now();
+      buzz(5);
+      sendWsKey('b');
+      kbPreviewBuf = kbPreviewBuf.slice(0, -1);
+      flashKbPreview(kbPreviewBuf ? ('Live: ' + kbPreviewBuf) : '⌫ Backspace');
+      resetKbSentinel(p);
+    } else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+      e.preventDefault();
+      buzz(8);
+      sendWsKey('e');
+      kbPreviewBuf = '';
+      flashKbPreview('↵ Enter sent');
+      resetKbSentinel(p);
+    }
+  });
+
+  p.addEventListener('input', () => {
+    const raw = p.value || '';
+    if (raw.length === 0) {
+      if (Date.now() - lastHandledBackspaceAt >= 40) {
+        lastHandledBackspaceAt = Date.now();
+        buzz(5);
+        sendWsKey('b');
+        kbPreviewBuf = kbPreviewBuf.slice(0, -1);
+        flashKbPreview(kbPreviewBuf ? ('Live: ' + kbPreviewBuf) : '⌫ Backspace');
+      }
+      resetKbSentinel(p);
+      return;
+    }
+    const added = raw.startsWith(KB_SENTINEL) ? raw.slice(KB_SENTINEL.length) : raw;
+    if (added.length > 0) {
+      sendWsKey('t:' + added);
+      kbPreviewBuf = (kbPreviewBuf + added).slice(-24);
+      flashKbPreview('Live: ' + kbPreviewBuf);
+    }
+    resetKbSentinel(p);
+  });
+
+  p.addEventListener('blur', () => {
+    const st = document.getElementById('kbStatusTxt');
+    if (st) st.textContent = 'Tap button below to open phone keyboard';
+  });
+})();
+
+(function initRotaryWheel() {
+  const wheel = document.getElementById('rotaryWheel');
+  const cyl = document.getElementById('wheelCyl');
+  if (!wheel || !cyl) return;
+
+  let startY = null;
+  let cylOffset = 0;
+  let mouseDragging = false;
+
+  function spinStep(dir, pxDelta) {
+    cylOffset += pxDelta;
+    cyl.style.backgroundPosition = '0px ' + cylOffset + 'px';
+    wheel.classList.add('spinning');
+    buzz(5);
+    sendWsScroll(dir);
+  }
+
+  wheel.addEventListener('touchstart', (e) => {
+    ensureMouseWs();
+    startY = e.touches[0].clientY;
+    wheel.classList.add('spinning');
+  }, { passive: true });
+
+  wheel.addEventListener('touchmove', (e) => {
+    if (startY === null) return;
+    e.preventDefault();
+    const curY = e.touches[0].clientY;
+    const dy = curY - startY;
+    if (Math.abs(dy) >= 12) {
+      spinStep(dy < 0 ? 'down' : 'up', dy);
+      startY = curY;
+    }
+  }, { passive: false });
+
+  wheel.addEventListener('touchend', () => {
+    startY = null;
+    wheel.classList.remove('spinning');
+  });
+
+  wheel.addEventListener('touchcancel', () => {
+    startY = null;
+    wheel.classList.remove('spinning');
+  });
+
+  wheel.addEventListener('mousedown', (e) => {
+    ensureMouseWs();
+    mouseDragging = true;
+    startY = e.clientY;
+    wheel.classList.add('spinning');
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!mouseDragging || startY === null) return;
+    const dy = e.clientY - startY;
+    if (Math.abs(dy) >= 12) {
+      spinStep(dy < 0 ? 'down' : 'up', dy);
+      startY = e.clientY;
+    }
+  });
+  window.addEventListener('mouseup', () => {
+    if (mouseDragging) {
+      mouseDragging = false;
+      startY = null;
+      wheel.classList.remove('spinning');
+    }
+  });
+  wheel.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    spinStep(e.deltaY > 0 ? 'down' : 'up', e.deltaY > 0 ? -12 : 12);
+    setTimeout(() => wheel.classList.remove('spinning'), 160);
+  }, { passive: false });
 })();
 
 (function initDrawerGestures() {
@@ -711,7 +918,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const curY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
       const dy = curY - twoFingerStartY;
       if (Math.abs(dy) > 12) {
-        gMouse({ kind: 'scroll', dir: dy < 0 ? 'down' : 'up' });
+        sendWsScroll(dy < 0 ? 'down' : 'up');
         twoFingerStartY = curY;
       }
     }

@@ -96,7 +96,10 @@ class CastidoDevServer {
     try {
       _server = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: true);
       _server!.listen(_handleRequest);
-    } catch (_) {}
+      CastidoLogger.info('DevServer listening on http://$localIp:$port');
+    } catch (e) {
+      CastidoLogger.error('DevServer bind failed on port $port: $e');
+    }
   }
 
   Future<String> _findLocalIp() async {
@@ -121,9 +124,11 @@ class CastidoDevServer {
   }
 
   void _addGuestCsp(HttpResponse res) {
+    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.headers.set('Pragma', 'no-cache');
     res.headers.set(
       'Content-Security-Policy',
-      "default-src 'self' 'unsafe-inline' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:; frame-ancestors 'none';",
+      "default-src 'self' 'unsafe-inline' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data: https:; frame-ancestors 'none';",
     );
   }
 
@@ -321,7 +326,8 @@ class CastidoDevServer {
 
     if (path == '/ws/guest_mouse') {
       final tok = req.uri.queryParameters['token'] ?? req.headers.value('x-castido-guest-token');
-      if (!guestManager.isTokenValid(tok) || !guestManager.config.allowTouchpad || !WebSocketTransformer.isUpgradeRequest(req)) {
+      final allowAnyInput = guestManager.config.allowTouchpad || guestManager.config.allowKeyboard;
+      if (!guestManager.isTokenValid(tok) || !allowAnyInput || !WebSocketTransformer.isUpgradeRequest(req)) {
         res.statusCode = HttpStatus.forbidden;
         await res.close();
         return;
@@ -329,12 +335,13 @@ class CastidoDevServer {
       try {
         final ws = await WebSocketTransformer.upgrade(req);
         ws.listen((msg) {
-          if (!guestManager.config.enabled || !guestManager.config.allowTouchpad) {
+          if (!guestManager.config.enabled || (!guestManager.config.allowTouchpad && !guestManager.config.allowKeyboard)) {
             ws.close();
             return;
           }
           final s = msg.toString();
           if (s.startsWith('m:')) {
+            if (!guestManager.config.allowTouchpad) return;
             final parts = s.substring(2).split(',');
             if (parts.length == 2) {
               final dx = int.tryParse(parts[0]) ?? 0;
@@ -342,16 +349,17 @@ class CastidoDevServer {
               if (dx != 0 || dy != 0) onGuestMouseFastMove(dx, dy);
             }
           } else if (s.startsWith('s:')) {
-            final dir = s.substring(2).trim();
-            final btn = dir == 'up' ? '4' : '5';
-            Process.run('xdotool', ['click', '--clearmodifiers', btn]);
+            if (!guestManager.config.allowTouchpad) return;
+            final dir = s.substring(2).trim().toLowerCase() == 'up' ? 'up' : 'down';
+            // Route through onGuestMouse so strict RBAC window isolation is enforced on scroll!
+            onGuestMouse({'kind': 'scroll', 'dir': dir});
           } else if (s.startsWith('k:')) {
-            // High-speed WebSocket Live Keystrokes
+            if (!guestManager.config.allowKeyboard) return;
             if (s.startsWith('k:t:')) {
-              final ch = s.substring(4);
-              final safe = ch.replaceAll(RegExp(r"[\x00-\x1F\x7F]"), '');
-              if (safe.isNotEmpty) {
-                onAction('guest_key_text', safe);
+              final ch = s.substring(4).replaceAll(RegExp(r"[\x00-\x1F\x7F]"), '');
+              final bounded = ch.length > 64 ? ch.substring(0, 64) : ch;
+              if (bounded.isNotEmpty) {
+                onAction('guest_key_text', bounded);
               }
             } else if (s == 'k:b') {
               onAction('guest_key_backspace', '');
