@@ -255,6 +255,21 @@
     will-change: background-position;
   }
   .wheel-txt { font-size: 8px; font-weight: 900; letter-spacing: 1px; color: #7dd3fc; line-height: 1.1; text-align: center; }
+  .mini-nav-strip {
+    margin-top: 8px; padding: 6px; background: #070d1a; border-radius: 14px;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+  }
+  .mini-nav-row { display: flex; gap: 5px; align-items: center; }
+  .mini-nav-btn {
+    flex: 1; padding: 10px 4px; border-radius: 10px; border: 1px solid rgba(96,165,250,0.22);
+    background: #0d1830; color: #e2e8f0; font-size: 13px; font-weight: 800; cursor: pointer;
+    touch-action: manipulation;
+  }
+  .mini-nav-btn:active { background: var(--accent); color: #04101f; }
+  .mini-nav-btn.ok {
+    flex: 1.25; background: rgba(0, 163, 255, 0.22); border-color: #38bdf8; color: #fff;
+  }
+  .mini-nav-btn.home { color: #38ef7d; border-color: rgba(56,239,125,0.4); }
   .speed-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 6px; }
   .speed-label { font-size: 10.5px; font-weight: 800; color: #7dd3fc; letter-spacing: 0.8px; }
   .speed-val { font-size: 11.5px; font-weight: 800; color: #fff; min-width: 34px; font-family: monospace; }
@@ -425,6 +440,17 @@
     <button class="act" onclick="gMouse({kind:'click',button:1})">Left</button>
     <button class="act" onclick="gMouse({kind:'click',button:1,double:true})">2× Click</button>
     <button class="act" onclick="gMouse({kind:'click',button:3})">Right</button>
+  </div>
+  <div class="mini-nav-strip">
+    <div class="mini-nav-row">
+      <button type="button" class="mini-nav-btn" onclick="gAct('back')" title="Back">↩</button>
+      <button type="button" class="mini-nav-btn" onclick="gAct('left')" title="Left">◀</button>
+      <button type="button" class="mini-nav-btn" onclick="gAct('up')" title="Up">▲</button>
+      <button type="button" class="mini-nav-btn ok" onclick="gAct('select')" title="OK">OK</button>
+      <button type="button" class="mini-nav-btn" onclick="gAct('down')" title="Down">▼</button>
+      <button type="button" class="mini-nav-btn" onclick="gAct('right')" title="Right">▶</button>
+      <button type="button" class="mini-nav-btn home" onclick="gAct('home')" title="Home">⌂</button>
+    </div>
   </div>
 </div>
 

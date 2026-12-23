@@ -148,7 +148,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   Color _navBarColor = const Color(0xDD0B1120);
   int _navBarAutoHideSec = 4;
   bool _navBarVisible = true;
+  double _navBarProximity = 1.0;
   Timer? _navBarHideTimer;
+  Process? _floatingNavProc;
   bool _showRecentWindows = false;
   List<Map<String, String>> _recentWindows = [];
   final CastidoFastPointer _fastPointer = CastidoFastPointer();
@@ -300,6 +302,68 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       onExecuteBatch: _executeActionBatch,
     );
     _devServer.start();
+    _syncFloatingNavPillState();
+    _startFloatingNavPill();
+  }
+
+  Future<void> _syncFloatingNavPillState() async {
+    try {
+      final f = File(resolveCastidoPath('nav_pill_state.json'));
+      await f.writeAsString(jsonEncode({
+        'enabled': _navBarEnabled,
+        'anchor': _navBarAnchor,
+        'shape': _navBarShape,
+        'color': _colorHex(_navBarColor),
+        'accent': _colorHex(_accentColor),
+        'autoHideSeconds': _navBarAutoHideSec,
+      }));
+    } catch (_) {}
+  }
+
+  Future<void> _startFloatingNavPill() async {
+    if (_floatingNavProc != null) return;
+    final scriptPath = resolveCastidoPath('scripts/floating_nav_pill.py');
+    if (!File(scriptPath).existsSync()) return;
+    final statePath = resolveCastidoPath('nav_pill_state.json');
+    try {
+      final proc = await Process.start('python3', [scriptPath, statePath, '$pid']);
+      _floatingNavProc = proc;
+      proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((raw) async {
+        final cmd = raw.trim().toLowerCase();
+        if (!mounted || cmd.isEmpty) return;
+        final fromGuest = _isRecentGuestPointer();
+        if (cmd == 'back') {
+          await _handleOsBackAction(asGuest: fromGuest);
+        } else if (cmd == 'home') {
+          await _bringCastidoHome();
+        } else if (cmd == 'recent') {
+          await _bringCastidoHome();
+          if (mounted) await _openRecentSwitcher(asGuest: fromGuest);
+        } else if (cmd == 'qr') {
+          await _bringCastidoHome();
+          if (!mounted) return;
+          if (fromGuest) {
+            if (!_guestManager.config.enabled || !_guestManager.config.allowShareQr) {
+              _triggerPermissionDenied('Guest QR Sharing Disabled by TV Owner');
+              return;
+            }
+            setState(() {
+              _showRecentWindows = false;
+              _showDebugConsole = false;
+              _guestQrReadOnly = true;
+              _showGuestQrPopup = true;
+            });
+          } else {
+            _requestOpenConsole(tab: 'guest');
+          }
+        }
+      });
+      proc.exitCode.then((_) {
+        if (identical(_floatingNavProc, proc)) _floatingNavProc = null;
+      });
+    } catch (e) {
+      CastidoLogger.warn('Floating nav pill skipped: $e');
+    }
   }
 
   String _generateRandomToken(int len) {
@@ -511,6 +575,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
             if (nb['color'] != null) _navBarColor = _parseColor(nb['color'], fallback: const Color(0xDD0B1120));
             _navBarAutoHideSec = ((nb['autoHideSeconds'] as num?)?.toInt() ?? 4).clamp(0, 30);
           }
+          _syncFloatingNavPillState();
 
           if (data['appsDeck'] != null) {
             final deck = data['appsDeck'];
@@ -934,6 +999,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     _previewCaptureTimer?.cancel();
     _pairingTvRefreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    try { _floatingNavProc?.kill(); } catch (_) {}
+    _floatingNavProc = null;
     _fastPointer.dispose();
     _audioEngine.dispose();
     _devServer.stop();
@@ -3458,57 +3525,93 @@ _requestOpenConsole(tab: 'guest');
       );
     }
 
+    Offset anchorCenter;
+    switch (_navBarAnchor) {
+      case 'bottom-left':
+        anchorCenter = Offset(130, size.height - 40);
+        break;
+      case 'bottom-right':
+        anchorCenter = Offset(size.width - 130, size.height - 40);
+        break;
+      case 'top-center':
+        anchorCenter = Offset(size.width / 2, 40);
+        break;
+      case 'bottom-center':
+      default:
+        anchorCenter = Offset(size.width / 2, size.height - 40);
+        break;
+    }
+
+    final double effectiveOpacity = (_showRecentWindows || _navBarVisible)
+        ? math.max(_navBarProximity, _navBarVisible ? 1.0 : 0.08)
+        : _navBarProximity;
+
     return Positioned.fill(
-      child: Align(
-        alignment: align,
-        child: Padding(
-          padding: pad,
-          child: IgnorePointer(
-            ignoring: !_navBarVisible,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 350),
-              opacity: _navBarVisible ? 1.0 : 0.0,
-              child: MouseRegion(
-                onEnter: (_) => _revealNavBar(),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: _navBarColor,
-                    borderRadius: BorderRadius.circular(_navBarShape == 'rounded' ? 12 : 28),
-                    border: Border.all(color: _accentColor.withOpacity(0.45), width: 1.2),
-                    boxShadow: [
-                      BoxShadow(color: Colors.black.withOpacity(0.45), blurRadius: 18),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      navBtn(Icons.arrow_back_rounded, 'Back', () => _handleOsBackAction(asGuest: _isRecentGuestPointer())),
-                      navBtn(Icons.home_rounded, 'Castido Home', _bringCastidoHome, tint: _accentColor),
-                      navBtn(Icons.layers_rounded, 'Recent Apps', () => _openRecentSwitcher(asGuest: _isRecentGuestPointer())),
-                      Container(width: 1, height: 18, color: Colors.white12, margin: const EdgeInsets.symmetric(horizontal: 4)),
-                      navBtn(
-                        Icons.qr_code_2_rounded,
-                        'Guest QR / Console',
-                        () {
-                          if (_isRecentGuestPointer()) {
-                            if (!_guestManager.config.enabled || !_guestManager.config.allowShareQr) {
-                              _triggerPermissionDenied('Guest QR Sharing Disabled by TV Owner');
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerHover: (ev) {
+          final dx = ev.position.dx - anchorCenter.dx;
+          final dy = ev.position.dy - anchorCenter.dy;
+          final dist = math.sqrt(dx * dx + dy * dy);
+          final double nextProx = dist <= 105
+              ? 1.0
+              : (dist >= 300 ? 0.07 : (0.07 + 0.93 * (1.0 - (dist - 105) / 195.0)));
+          if ((nextProx - _navBarProximity).abs() > 0.04) {
+            setState(() => _navBarProximity = nextProx);
+          }
+          if (dist <= 135) _revealNavBar();
+        },
+        child: Align(
+          alignment: align,
+          child: Padding(
+            padding: pad,
+            child: IgnorePointer(
+              ignoring: effectiveOpacity < 0.22,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 140),
+                opacity: effectiveOpacity.clamp(0.0, 1.0),
+                child: MouseRegion(
+                  onEnter: (_) => _revealNavBar(),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: _navBarColor,
+                      borderRadius: BorderRadius.circular(_navBarShape == 'rounded' ? 12 : 28),
+                      border: Border.all(color: _accentColor.withOpacity(0.55), width: 1.25),
+                      boxShadow: [
+                        BoxShadow(color: Colors.black.withOpacity(0.45), blurRadius: 18),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        navBtn(Icons.arrow_back_rounded, 'Back', () => _handleOsBackAction(asGuest: _isRecentGuestPointer())),
+                        navBtn(Icons.home_rounded, 'Castido Home', _bringCastidoHome, tint: _accentColor),
+                        navBtn(Icons.layers_rounded, 'Recent Apps', () => _openRecentSwitcher(asGuest: _isRecentGuestPointer())),
+                        Container(width: 1, height: 18, color: Colors.white12, margin: const EdgeInsets.symmetric(horizontal: 4)),
+                        navBtn(
+                          Icons.qr_code_2_rounded,
+                          'Guest QR / Console',
+                          () {
+                            if (_isRecentGuestPointer()) {
+                              if (!_guestManager.config.enabled || !_guestManager.config.allowShareQr) {
+                                _triggerPermissionDenied('Guest QR Sharing Disabled by TV Owner');
+                                return;
+                              }
+                              setState(() {
+                                _showRecentWindows = false;
+                                _showDebugConsole = false;
+                                _guestQrReadOnly = true;
+                                _showGuestQrPopup = true;
+                              });
                               return;
                             }
-                            setState(() {
-                              _showRecentWindows = false;
-                              _showDebugConsole = false;
-                              _guestQrReadOnly = true;
-                              _showGuestQrPopup = true;
-                            });
-                            return;
-                          }
-                          _requestOpenConsole(tab: 'guest');
-                        },
-                        tint: const Color(0xFF38EF7D),
-                      ),
-                    ],
+                            _requestOpenConsole(tab: 'guest');
+                          },
+                          tint: const Color(0xFF38EF7D),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -3520,98 +3623,319 @@ _requestOpenConsole(tab: 'guest');
   }
 
   Widget _buildRecentWindowsOverlay() {
+    Map<String, dynamic> styleForWindow(String title) {
+      final t = title.toLowerCase();
+      if (t.contains('youtube')) {
+        return {'icon': Icons.play_circle_fill_rounded, 'color': const Color(0xFFFF3D57), 'label': 'YouTube'};
+      }
+      if (t.contains('chrome') || t.contains('chromium') || t.contains('firefox') || t.contains('brave')) {
+        return {'icon': Icons.public_rounded, 'color': const Color(0xFF38BDF8), 'label': 'Browser'};
+      }
+      if (t.contains('thunar') || t.contains('pcmanfm') || t.contains('nautilus') || t.contains('nemo') || t.contains('dolphin') || t.contains('files')) {
+        return {'icon': Icons.folder_rounded, 'color': const Color(0xFF38EF7D), 'label': 'Files'};
+      }
+      if (t.contains('vlc') || t.contains('mpv') || t.contains('kodi') || t.contains('media')) {
+        return {'icon': Icons.movie_rounded, 'color': const Color(0xFFB388FF), 'label': 'Media'};
+      }
+      if (t.contains('terminal') || t.contains('xterm') || t.contains('konsole') || t.contains('alacritty')) {
+        return {'icon': Icons.terminal_rounded, 'color': const Color(0xFF00F5D4), 'label': 'Terminal'};
+      }
+      return {'icon': Icons.window_rounded, 'color': _accentColor, 'label': 'App'};
+    }
+
     return Positioned.fill(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => _showRecentWindows = false),
         child: Container(
-          color: Colors.black.withOpacity(0.55),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                const Color(0xFF040812).withOpacity(0.84),
+                const Color(0xFF091326).withOpacity(0.92),
+              ],
+            ),
+          ),
           child: Center(
             child: GestureDetector(
-              onTap: () {}, // Prevent backdrop tap bubbling
-              child: Container(
-                width: 440,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0B1120),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: _accentColor.withOpacity(0.6)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
+              onTap: () {},
+              child: SizedBox(
+                width: 920,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Icon(Icons.layers_rounded, color: _accentColor, size: 20),
-                          const SizedBox(width: 8),
-                          const Text('RECENT & ACTIVE WINDOWS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 1.1)),
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: _accentColor.withOpacity(0.18),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: _accentColor.withOpacity(0.55)),
+                                ),
+                                child: Icon(Icons.layers_rounded, color: _accentColor, size: 20),
+                              ),
+                              const SizedBox(width: 12),
+                              const Text(
+                                'RECENT APPS',
+                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: 1.4),
+                              ),
+                              const SizedBox(width: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.white10,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  '${_recentWindows.length}',
+                                  style: TextStyle(color: _accentColor, fontWeight: FontWeight.bold, fontSize: 12),
+                                ),
+                              ),
+                            ],
+                          ),
+                          IconButton(
+                            tooltip: 'Close Switcher',
+                            icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 24),
+                            onPressed: () => setState(() => _showRecentWindows = false),
+                          ),
                         ],
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 18),
-                        onPressed: () => setState(() => _showRecentWindows = false),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (_recentWindows.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text('No external windows detected.', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                    )
-                  else
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 240),
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: _recentWindows.length,
-                        itemBuilder: (_, idx) {
-                          final w = _recentWindows[idx];
-                          final id = w['id'] ?? '';
-                          final title = w['title'] ?? 'Window';
-                          return ListTile(
-                            dense: true,
-                            leading: Icon(Icons.window_rounded, color: _accentColor, size: 18),
-                            title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
-                            onTap: () async {
-                              final fromGuest = _isRecentGuestPointer();
-                              setState(() => _showRecentWindows = false);
-                              if (fromGuest && CastidoIsolationManager.isWindowTitleBlockedForGuest(title)) {
-                                _triggerPermissionDenied('Restricted Window in Guest Mode');
-                                return;
-                              }
-                              if (id.isNotEmpty) {
-                                await Process.run('wmctrl', ['-i', '-a', id]);
-                              }
-                            },
-                            trailing: IconButton(
-                              tooltip: 'Close Window',
-                              icon: const Icon(Icons.close_rounded, color: Colors.redAccent, size: 18),
-                              onPressed: () async {
+                    ),
+                    const SizedBox(height: 18),
+                    if (_recentWindows.isEmpty)
+                      Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 46),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0B1426).withOpacity(0.9),
+                          borderRadius: BorderRadius.circular(26),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: const Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.apps_outage_rounded, color: Colors.white38, size: 44),
+                            SizedBox(height: 12),
+                            Text('No recent apps open', style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.bold)),
+                            SizedBox(height: 4),
+                            Text('Launch an app from Home to switch here', style: TextStyle(color: Colors.white38, fontSize: 12)),
+                          ],
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        height: 300,
+                        child: ListView.separated(
+                          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 6),
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _recentWindows.length,
+                          separatorBuilder: (_, __) => const SizedBox(width: 18),
+                          itemBuilder: (_, idx) {
+                            final w = _recentWindows[idx];
+                            final id = w['id'] ?? '';
+                            final title = w['title'] ?? 'Window';
+                            final st = styleForWindow(title);
+                            final Color cardColor = st['color'] as Color;
+                            final IconData cardIcon = st['icon'] as IconData;
+                            final String cardLabel = st['label'] as String;
+
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(24),
+                              onTap: () async {
                                 final fromGuest = _isRecentGuestPointer();
-                                if (fromGuest) {
-                                  final isAllowed = _guestManager.config.allowedApps.any((a) => title.toLowerCase().contains(a.toLowerCase()));
-                                  if (!isAllowed) {
-                                    _triggerPermissionDenied('Cannot close protected window in Guest Mode');
-                                    return;
-                                  }
+                                setState(() => _showRecentWindows = false);
+                                if (fromGuest && CastidoIsolationManager.isWindowTitleBlockedForGuest(title)) {
+                                  _triggerPermissionDenied('Restricted Window in Guest Mode');
+                                  return;
                                 }
                                 if (id.isNotEmpty) {
-                                  await Process.run('wmctrl', ['-i', '-c', id]);
-                                  if (mounted) {
-                                    setState(() => _recentWindows.removeWhere((x) => (x['id'] ?? '') == id));
-                                  }
+                                  await Process.run('wmctrl', ['-i', '-a', id]);
                                 }
                               },
-                            ),
-                          );
-                        },
+                              child: Container(
+                                width: 245,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(24),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      cardColor.withOpacity(0.24),
+                                      const Color(0xFF0A1224),
+                                    ],
+                                  ),
+                                  border: Border.all(color: cardColor.withOpacity(0.65), width: 1.4),
+                                  boxShadow: [
+                                    BoxShadow(color: cardColor.withOpacity(0.22), blurRadius: 20, offset: const Offset(0, 8)),
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
+                                      child: Row(
+                                        children: [
+                                          Icon(cardIcon, color: cardColor, size: 20),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              cardLabel.toUpperCase(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 11.5, letterSpacing: 0.9),
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Close App',
+                                            constraints: const BoxConstraints(),
+                                            padding: const EdgeInsets.all(6),
+                                            icon: const Icon(Icons.close_rounded, color: Colors.redAccent, size: 19),
+                                            onPressed: () async {
+                                              final fromGuest = _isRecentGuestPointer();
+                                              if (fromGuest) {
+                                                final isAllowed = _guestManager.config.allowedApps.any((a) => title.toLowerCase().contains(a.toLowerCase()));
+                                                if (!isAllowed) {
+                                                  _triggerPermissionDenied('Cannot close protected window in Guest Mode');
+                                                  return;
+                                                }
+                                              }
+                                              if (id.isNotEmpty) {
+                                                await Process.run('wmctrl', ['-i', '-c', id]);
+                                                if (mounted) {
+                                                  setState(() => _recentWindows.removeWhere((x) => (x['id'] ?? '') == id));
+                                                }
+                                              }
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Container(
+                                        margin: const EdgeInsets.symmetric(horizontal: 12),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withOpacity(0.32),
+                                          borderRadius: BorderRadius.circular(18),
+                                          border: Border.all(color: Colors.white10),
+                                        ),
+                                        child: Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(16),
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: cardColor.withOpacity(0.16),
+                                                border: Border.all(color: cardColor.withOpacity(0.5)),
+                                              ),
+                                              child: Icon(cardIcon, color: cardColor, size: 36),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                                              child: Text(
+                                                title,
+                                                maxLines: 2,
+                                                textAlign: TextAlign.center,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      child: Center(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                          decoration: BoxDecoration(
+                                            color: cardColor.withOpacity(0.18),
+                                            borderRadius: BorderRadius.circular(20),
+                                          ),
+                                          child: Text(
+                                            'TAP TO SWITCH',
+                                            style: TextStyle(color: cardColor, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 1.0),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                       ),
+                    const SizedBox(height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _accentColor,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                          ),
+                          onPressed: _bringCastidoHome,
+                          icon: const Icon(Icons.home_rounded, size: 18),
+                          label: const Text('Home', style: TextStyle(fontWeight: FontWeight.w900)),
+                        ),
+                        if (_recentWindows.isNotEmpty) ...[
+                          const SizedBox(width: 14),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.redAccent,
+                              side: const BorderSide(color: Colors.redAccent),
+                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                            ),
+                            onPressed: () async {
+                              final fromGuest = _isRecentGuestPointer();
+                              final snapshot = List<Map<String, String>>.from(_recentWindows);
+                              for (final w in snapshot) {
+                                final wid = w['id'] ?? '';
+                                final wtitle = w['title'] ?? '';
+                                if (wid.isEmpty) continue;
+                                if (fromGuest) {
+                                  final ok = _guestManager.config.allowedApps.any((a) => wtitle.toLowerCase().contains(a.toLowerCase()));
+                                  if (!ok) continue;
+                                }
+                                await Process.run('wmctrl', ['-i', '-c', wid]);
+                              }
+                              if (mounted) {
+                                setState(() {
+                                  if (fromGuest) {
+                                    _recentWindows.removeWhere((w) {
+                                      final wt = (w['title'] ?? '').toLowerCase();
+                                      return _guestManager.config.allowedApps.any((a) => wt.contains(a.toLowerCase()));
+                                    });
+                                  } else {
+                                    _recentWindows.clear();
+                                    _showRecentWindows = false;
+                                  }
+                                });
+                              }
+                            },
+                            icon: const Icon(Icons.clear_all_rounded, size: 18),
+                            label: const Text('Close All', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ],
                     ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
