@@ -66,6 +66,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   late final CastidoGuestManager _guestManager;
   late final CastidoProfileManager _profileManager;
   bool _showGuestQrPopup = false;
+  bool _guestQrReadOnly = false;
   bool _showPairingQrPopup = false;
   Timer? _pairingTvRefreshTimer;
   String _consoleInitialTab = "console";
@@ -291,7 +292,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       onGuestMouse: _handleGuestMouseInput,
       onGuestMouseFastMove: (dx, dy) {
         _lastGuestPointerAt = DateTime.now();
-        if (!(_showDebugConsole && !_consoleIsGuestMode) && !_showGuestQrPopup && !_showPairingQrPopup) {
+        if (!(_showDebugConsole && !_consoleIsGuestMode) && !(_showGuestQrPopup && !_guestQrReadOnly) && !_showPairingQrPopup) {
           _fastPointer.moveRelative(dx, dy);
         }
       },
@@ -1953,7 +1954,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   Future<bool> _handleGuestMouseInput(Map<String, dynamic> data) async {
     _lastGuestPointerAt = DateTime.now();
     final kind = (data['kind'] ?? '').toString().toLowerCase();
-    if ((_showDebugConsole && !_consoleIsGuestMode) || _showGuestQrPopup || _showPairingQrPopup) {
+    if ((_showDebugConsole && !_consoleIsGuestMode) || (_showGuestQrPopup && !_guestQrReadOnly) || _showPairingQrPopup) {
       if (kind == 'click') {
         _triggerPermissionDenied('Protected Admin Console / QR Overlay');
       }
@@ -3090,6 +3091,7 @@ _requestOpenConsole(tab: 'guest');
               if (_showGuestQrPopup && !_showDebugConsole)
                 CastidoTvQrShowcase(
                   isPairing: false,
+                  readOnlyGuest: _guestQrReadOnly,
                   guestManager: _guestManager,
                   profileManager: _profileManager,
                   serverIp: _devServer.localIp,
@@ -3284,6 +3286,7 @@ _requestOpenConsole(tab: 'guest');
                   onShowGuestQrOnTv: () {
                     setState(() {
                       _showDebugConsole = false;
+                      _guestQrReadOnly = false;
                       _showGuestQrPopup = true;
                     });
                   },
@@ -3389,13 +3392,14 @@ _requestOpenConsole(tab: 'guest');
                         'Guest QR / Console',
                         () {
                           if (_isRecentGuestPointer()) {
-                            if (!_guestManager.config.enabled) {
-                              _triggerPermissionDenied('Guest Mode is Disabled');
+                            if (!_guestManager.config.enabled || !_guestManager.config.allowShareQr) {
+                              _triggerPermissionDenied('Guest QR Sharing Disabled by TV Owner');
                               return;
                             }
                             setState(() {
                               _showRecentWindows = false;
                               _showDebugConsole = false;
+                              _guestQrReadOnly = true;
                               _showGuestQrPopup = true;
                             });
                             return;

@@ -16,6 +16,7 @@ class CastidoGuestConfig {
   bool allowWallpaper;
   bool allowKeyboard;
   bool allowTouchpad;
+  bool allowShareQr;
 
   CastidoGuestConfig({
     this.enabled = false,
@@ -28,6 +29,7 @@ class CastidoGuestConfig {
     this.allowWallpaper = false,
     this.allowKeyboard = true,
     this.allowTouchpad = false,
+    this.allowShareQr = true,
   });
 
   Map<String, dynamic> toJson() => {
@@ -41,6 +43,7 @@ class CastidoGuestConfig {
         'allowWallpaper': allowWallpaper,
         'allowKeyboard': allowKeyboard,
         'allowTouchpad': allowTouchpad,
+        'allowShareQr': allowShareQr,
       };
 
   factory CastidoGuestConfig.fromJson(Map<String, dynamic> j) {
@@ -55,6 +58,7 @@ class CastidoGuestConfig {
       allowWallpaper: j['allowWallpaper'] == true,
       allowKeyboard: j['allowKeyboard'] != false,
       allowTouchpad: j['allowTouchpad'] == true,
+      allowShareQr: j['allowShareQr'] != false,
     );
   }
 }
@@ -135,6 +139,7 @@ class CastidoGuestManager {
     bool? allowWallpaper,
     bool? allowKeyboard,
     bool? allowTouchpad,
+    bool? allowShareQr,
   }) async {
     if (allowDpad != null) config.allowDpad = allowDpad;
     if (allowVolume != null) config.allowVolume = allowVolume;
@@ -142,6 +147,7 @@ class CastidoGuestManager {
     if (allowWallpaper != null) config.allowWallpaper = allowWallpaper;
     if (allowKeyboard != null) config.allowKeyboard = allowKeyboard;
     if (allowTouchpad != null) config.allowTouchpad = allowTouchpad;
+    if (allowShareQr != null) config.allowShareQr = allowShareQr;
     await save();
   }
 

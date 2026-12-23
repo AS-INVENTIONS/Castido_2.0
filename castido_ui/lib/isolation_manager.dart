@@ -152,22 +152,52 @@ class CastidoIsolationManager {
   }
 
   static Future<String> _classifyWindowId(String winId) async {
-    final clsRes = await Process.run('xdotool', ['getwindowclassname', winId]);
-    final nameRes = await Process.run('xdotool', ['getwindowname', winId]);
-    final cls = clsRes.stdout.toString().toLowerCase().trim();
-    final name = nameRes.stdout.toString().toLowerCase().trim();
-    final combined = '$cls $name';
+    int? winPid;
+    String comm = '';
+    try {
+      final pidRes = await Process.run('xdotool', ['getwindowpid', winId]);
+      if (pidRes.exitCode == 0) {
+        winPid = int.tryParse(pidRes.stdout.toString().trim());
+        if (winPid != null && winPid > 0) {
+          final commFile = File('/proc/$winPid/comm');
+          if (commFile.existsSync()) {
+            comm = commFile.readAsStringSync().toLowerCase().trim();
+          }
+        }
+      }
+    } catch (_) {}
 
-    // 1. ALWAYS block Terminal / File Managers / System tools FIRST (blocks ~/Castido2 title spoofing!)
+    // 1. Exact Kernel PID match: ONLY our own Castido Shell process can be 'castido'!
+    if (winPid != null && winPid == pid) {
+      return 'castido';
+    }
+
+    String wmClass = '';
+    if (comm.isEmpty) {
+      try {
+        final xp = await Process.run('xprop', ['-id', winId, 'WM_CLASS']);
+        if (xp.exitCode == 0) wmClass = xp.stdout.toString().toLowerCase().trim();
+      } catch (_) {}
+    }
+
+    String name = '';
+    try {
+      final nameRes = await Process.run('xdotool', ['getwindowname', winId]);
+      if (nameRes.exitCode == 0) name = nameRes.stdout.toString().toLowerCase().trim();
+    } catch (_) {}
+
+    final combined = '$comm $wmClass $name';
+
+    // 2. ALWAYS block Terminal / File Managers / System tools FIRST
     for (final bad in _blockedWindowTokens) {
       if (combined.contains(bad)) {
         return 'blocked';
       }
     }
-    // 2. Match Castido Shell strictly by its X11 WM_CLASS (never by arbitrary folder/tab title)
-    if (cls.contains('castido_ui') || cls.contains('com.asinventions.castido')) {
-      return 'castido';
+    if (RegExp(r'\b(bash|zsh|fish|dash)\b').hasMatch(comm)) {
+      return 'blocked';
     }
+
     // 3. Verified guest-safe browser / media windows
     for (final good in _allowedGuestWindowTokens) {
       if (combined.contains(good)) {
@@ -204,11 +234,19 @@ class CastidoIsolationManager {
         final m = RegExp(r'^WINDOW=(\d+)', multiLine: true).firstMatch(locRes.stdout.toString());
         if (m != null) {
           final ptrWinId = m.group(1)!;
-          final ptrStatus = await _classifyWindowId(ptrWinId);
-          if (ptrStatus == 'blocked') {
-            return {'status': 'blocked', 'winId': ptrWinId};
+          if (ptrWinId == activeInfo['winId']) {
+            return activeInfo;
           }
-          return {'status': ptrStatus, 'winId': ptrWinId};
+          // Only trust cursor target when it resolves to an actual process PID
+          final ptrPidRes = await Process.run('xdotool', ['getwindowpid', ptrWinId]);
+          final ptrPid = ptrPidRes.exitCode == 0 ? int.tryParse(ptrPidRes.stdout.toString().trim()) : null;
+          if (ptrPid != null && ptrPid > 0) {
+            final ptrStatus = await _classifyWindowId(ptrWinId);
+            if (ptrStatus == 'blocked') {
+              return {'status': 'blocked', 'winId': ptrWinId};
+            }
+            return {'status': ptrStatus, 'winId': ptrWinId};
+          }
         }
       }
       return activeInfo;

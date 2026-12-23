@@ -1009,6 +1009,17 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
               ),
               SwitchListTile(
                 activeColor: widget.accentColor,
+                title: const Text('Allow Guests to Open TV QR Popup (Read-Only)', style: TextStyle(color: Colors.white, fontSize: 13)),
+                subtitle: const Text('NavBar QR button opens full-screen Guest QR without Kick/Rotate controls', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                value: cfg.allowShareQr,
+                onChanged: (v) async {
+                  await widget.guestManager.updatePermissions(allowShareQr: v);
+                  setState(() {});
+                  widget.onGuestChanged();
+                },
+              ),
+              SwitchListTile(
+                activeColor: widget.accentColor,
                 title: const Text('Allow TV Volume Controls (Vol -, Mute, Vol +)', style: TextStyle(color: Colors.white, fontSize: 13)),
                 value: cfg.allowVolume,
                 onChanged: (v) async {

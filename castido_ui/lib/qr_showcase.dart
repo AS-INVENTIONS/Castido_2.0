@@ -310,6 +310,7 @@ class CastidoTvQrShowcase extends StatefulWidget {
   final String serverIp;
   final int serverPort;
   final Color accentColor;
+  final bool readOnlyGuest;
   final VoidCallback onRotateGuestToken;
   final VoidCallback onClose;
 
@@ -321,6 +322,7 @@ class CastidoTvQrShowcase extends StatefulWidget {
     required this.serverIp,
     required this.serverPort,
     required this.accentColor,
+    this.readOnlyGuest = false,
     required this.onRotateGuestToken,
     required this.onClose,
   });
@@ -539,13 +541,15 @@ class _CastidoTvQrShowcaseState extends State<CastidoTvQrShowcase> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(foregroundColor: Colors.orangeAccent, side: const BorderSide(color: Colors.orangeAccent)),
-                    onPressed: widget.onRotateGuestToken,
-                    icon: const Icon(Icons.refresh_rounded, size: 17),
-                    label: const Text('Kick & Rotate QR'),
-                  ),
-                  const SizedBox(width: 14),
+                  if (!widget.readOnlyGuest) ...[
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(foregroundColor: Colors.orangeAccent, side: const BorderSide(color: Colors.orangeAccent)),
+                      onPressed: widget.onRotateGuestToken,
+                      icon: const Icon(Icons.refresh_rounded, size: 17),
+                      label: const Text('Kick & Rotate QR'),
+                    ),
+                    const SizedBox(width: 14),
+                  ],
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12)),
                     onPressed: widget.onClose,
