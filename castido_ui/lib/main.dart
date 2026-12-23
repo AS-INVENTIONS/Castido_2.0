@@ -291,7 +291,6 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       },
       onGuestMouse: _handleGuestMouseInput,
       onGuestMouseFastMove: (dx, dy) {
-        _lastGuestPointerAt = DateTime.now();
         if (!(_showDebugConsole && !_consoleIsGuestMode) && !(_showGuestQrPopup && !_guestQrReadOnly) && !_showPairingQrPopup) {
           _fastPointer.moveRelative(dx, dy);
         }
@@ -1368,8 +1367,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
   }
 
-  Future<void> _requestOpenConsole({String tab = 'console', bool asGuest = false}) async {
-    final bool guestTrigger = asGuest || _isRecentGuestPointer();
+  Future<void> _requestOpenConsole({String tab = 'console', bool asGuest = false, bool forceAdmin = false}) async {
+    final bool guestTrigger = !forceAdmin && (asGuest || _isRecentGuestPointer());
     if (guestTrigger) {
       final norm = tab.trim().toLowerCase();
       if (const {'console', 'guest', 'profile', 'logs'}.contains(norm)) {
@@ -1590,6 +1589,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     if (mounted) {
       setState(() {
         _showDebugConsole = false;
+        _consoleIsGuestMode = false;
         _showEvalSearchBar = false;
         _showRecentWindows = false;
         _showGuestQrPopup = false;
@@ -1625,7 +1625,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       return;
     }
     if (_showDebugConsole) {
-      setState(() => _showDebugConsole = false);
+      setState(() {
+        _showDebugConsole = false;
+        _consoleIsGuestMode = false;
+      });
       _focusNode.requestFocus();
       return;
     }
@@ -1960,7 +1963,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   }
 
   bool _isRecentGuestPointer() {
-    return _consoleIsGuestMode || DateTime.now().difference(_lastGuestPointerAt).inMilliseconds < 15000;
+    return DateTime.now().difference(_lastGuestPointerAt).inMilliseconds < 1200;
   }
 
   void _triggerPermissionDenied(String reason) {
@@ -1974,8 +1977,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   }
 
   Future<bool> _handleGuestMouseInput(Map<String, dynamic> data) async {
-    _lastGuestPointerAt = DateTime.now();
     final kind = (data['kind'] ?? '').toString().toLowerCase();
+    if (kind != 'move') {
+      _lastGuestPointerAt = DateTime.now();
+    }
     if ((_showDebugConsole && !_consoleIsGuestMode) || (_showGuestQrPopup && !_guestQrReadOnly) || _showPairingQrPopup) {
       if (kind == 'click') {
         _triggerPermissionDenied('Protected Admin Console / QR Overlay');
@@ -2860,7 +2865,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
             if (_showDebugConsole) {
               if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
-                setState(() => _showDebugConsole = false);
+                setState(() {
+                  _showDebugConsole = false;
+                  _consoleIsGuestMode = false;
+                });
                 _focusNode.requestFocus();
               }
               return;
@@ -2885,7 +2893,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               if (event.logicalKey == LogicalKeyboardKey.f12 ||
                   (isCtrl && event.logicalKey == LogicalKeyboardKey.keyD) ||
                   (_engineMode == 'canvas' && event.logicalKey == LogicalKeyboardKey.keyD)) {
-                _requestOpenConsole(tab: 'console');
+                _requestOpenConsole(tab: 'console', forceAdmin: true);
                 return;
               }
               if ((isCtrl && event.logicalKey == LogicalKeyboardKey.keyR) ||
@@ -3196,7 +3204,10 @@ _requestOpenConsole(tab: 'guest');
                   themeSettingsSchema: _themeSettingsSchema,
                   userPrefs: _userPrefs,
                   onClose: () {
-                    setState(() => _showDebugConsole = false);
+                    setState(() {
+                      _showDebugConsole = false;
+                      _consoleIsGuestMode = false;
+                    });
                     _focusNode.requestFocus();
                     _schedulePreviewAutoCapture();
                   },
@@ -3294,8 +3305,11 @@ _requestOpenConsole(tab: 'guest');
                   isGuestSession: _consoleIsGuestMode,
                   guestAllowThemes: _guestManager.config.allowThemes,
                   onRequestAdminUnlock: () async {
-                    setState(() => _showDebugConsole = false);
-                    await _requestOpenConsole(tab: 'console', asGuest: false);
+                    setState(() {
+                      _showDebugConsole = false;
+                      _consoleIsGuestMode = false;
+                    });
+                    await _requestOpenConsole(tab: 'console', asGuest: false, forceAdmin: true);
                   },
                   onAppsChanged: () => _loadExternalJsonTheme(),
                   onShowPairingQrOnTv: () {
