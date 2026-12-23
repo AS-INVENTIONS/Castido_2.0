@@ -2251,7 +2251,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
     if (kind == 'scroll') {
       final btn = (data['dir'] ?? 'down').toString().toLowerCase() == 'up' ? '4' : '5';
-      await Process.run('xdotool', ['click', '--clearmodifiers', '--repeat', '6', btn]);
+      await Process.run('xdotool', ['click', '--clearmodifiers', '--repeat', '1', btn]);
       return true;
     } else if (kind == 'click') {
       final btn = ((data['button'] as num?)?.toInt() ?? 1) == 3 ? 3 : 1;
@@ -2540,26 +2540,23 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
 
     if (cmd.isNotEmpty) {
-      // Smart App-Install Rule: If app is not installed, pre-fill validated package in App Store!
+      // Smart App Launch: explicit command -> Method 2 XDG category auto-discovery -> App Store prefill
       if (!cmd.startsWith('http') && !_isCommandInstalled(cmd)) {
-        final String appType = (app['type'] ?? 'apt').toString().toLowerCase();
-        final String rawCandidate = appType == 'webapp'
-            ? ((app['package'] ?? '').toString().trim().isNotEmpty
-                ? app['package'].toString()
-                : 'chromium')
-            : (app['package'] ?? app['name'] ?? '').toString().split(' ').first;
-        final String? safePkg = CastidoAppsManager.sanitizePackageName(rawCandidate);
-        if (safePkg != null) {
-          CastidoAppsManager.pendingAptPrefill = safePkg;
-          CastidoLogger.warn('App not installed: ${app['name']}, pre-filling apt with: $safePkg');
-          _notify(appType == 'webapp'
-              ? "${app['name']} needs a browser ($safePkg). Opening App Store..."
-              : "${app['name']} is not installed. Opening App Store...");
-        } else {
-          CastidoLogger.warn('Invalid package name rejected for ${app['name']}: $rawCandidate');
-          _notify("${app['name']} is not installed. Enter package name in Apps tab.");
+        final String appNameLower = (app['name'] ?? '').toString().trim().toLowerCase();
+        final String catHint = (app['category'] ?? (appNameLower == 'media' ? 'AudioVideo' : '')).toString().trim();
+        if (catHint.isNotEmpty) {
+          CastidoAppsManager.findFirstInstalledByCategory(catHint).then((found) {
+            if (!mounted) return;
+            if (found != null && found.execCmd.trim().isNotEmpty) {
+              _safeRunShell(found.execCmd, pauseMedia: true, asGuest: fromGuest);
+              _notify("Launching ${found.name}...");
+              return;
+            }
+            _openNotInstalledAppsTab(app, fromGuest: fromGuest);
+          });
+          return;
         }
-        _requestOpenConsole(tab: 'apps', asGuest: fromGuest);
+        _openNotInstalledAppsTab(app, fromGuest: fromGuest);
         return;
       }
       _safeRunShell(cmd, pauseMedia: true, asGuest: fromGuest);
@@ -2567,6 +2564,32 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     } else {
       _requestOpenConsole(tab: 'apps', asGuest: fromGuest);
     }
+  }
+
+  void _openNotInstalledAppsTab(Map<String, dynamic> app, {required bool fromGuest}) {
+    final String appType = (app['type'] ?? 'apt').toString().toLowerCase();
+    final String rawCandidate = appType == 'webapp'
+        ? ((app['package'] ?? '').toString().trim().isNotEmpty
+            ? app['package'].toString()
+            : 'chromium')
+        : (app['package'] ?? app['name'] ?? '').toString().split(' ').first;
+    final String? safePkg = CastidoAppsManager.sanitizePackageName(rawCandidate);
+    if (fromGuest) {
+      _notify("${app['name']} is not installed (Ask TV Owner to install)");
+      _requestOpenConsole(tab: 'apps', asGuest: true);
+      return;
+    }
+    if (safePkg != null) {
+      CastidoAppsManager.pendingAptPrefill = safePkg;
+      CastidoLogger.warn('App not installed: ${app['name']}, pre-filling apt with: $safePkg');
+      _notify(appType == 'webapp'
+          ? "${app['name']} needs a browser ($safePkg). Opening App Store..."
+          : "${app['name']} is not installed! Opening App Store...");
+    } else {
+      CastidoLogger.warn('Invalid package name rejected for ${app['name']}: $rawCandidate');
+      _notify("${app['name']} is not installed! Enter package name in Apps tab.");
+    }
+    _requestOpenConsole(tab: 'apps', asGuest: false);
   }
 
   double _evalMathExpr(String expr, Map<String, double> vars) {
@@ -4133,19 +4156,7 @@ _requestOpenConsole(tab: 'guest');
                                                         child: cardLogoWidget(44),
                                                       ),
                                                     ),
-                                                    Positioned(
-                                                      top: 8,
-                                                      left: 8,
-                                                      child: Container(
-                                                        padding: const EdgeInsets.all(5),
-                                                        decoration: BoxDecoration(
-                                                          shape: BoxShape.circle,
-                                                          color: const Color(0xDD060C18),
-                                                          border: Border.all(color: cardColor.withOpacity(0.85), width: 1.2),
-                                                        ),
-                                                        child: cardLogoWidget(18),
-                                                      ),
-                                                    ),
+
                                                     Positioned(
                                                       left: 0,
                                                       right: 0,

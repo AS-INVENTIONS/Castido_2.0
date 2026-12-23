@@ -58,8 +58,9 @@
       "name": "Media",
       "icon": "media",
       "color": "#B388FF",
-      "command": "vlc || mpv",
-      "package": "vlc"
+      "command": "vlc",
+      "package": "vlc",
+      "category": "AudioVideo"
     },
     {
       "name": "Files",

@@ -255,6 +255,14 @@
     will-change: background-position;
   }
   .wheel-txt { font-size: 8px; font-weight: 900; letter-spacing: 1px; color: #7dd3fc; line-height: 1.1; text-align: center; }
+  .wheel-step-btn {
+    width: 36px; height: 24px; border: none; border-radius: 8px;
+    background: rgba(56, 189, 248, 0.12); color: #7dd3fc;
+    font-size: 11px; font-weight: 900; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    padding: 0; touch-action: manipulation;
+  }
+  .wheel-step-btn:active { background: var(--accent); color: #04101f; }
   .mini-nav-strip {
     margin-top: 8px; padding: 6px; background: #070d1a; border-radius: 14px;
     border: 1px solid rgba(56, 189, 248, 0.25);
@@ -421,12 +429,12 @@
 
     <!-- Always-Visible 3D Virtual Rotary Mouse Wheel (Works in BOTH Touchpad & Keyboard modes!) -->
     <div class="rotary-wheel-col">
-      <div id="rotaryWheel" class="rotary-wheel-box" title="Drag up/down to scroll">
-        <span class="wheel-txt">▲</span>
+      <div id="rotaryWheel" class="rotary-wheel-box" title="Drag up/down or tap ▲▼ to scroll">
+        <button type="button" class="wheel-step-btn" onclick="event.stopPropagation(); microScroll('up')" aria-label="Scroll Up">▲</button>
         <div class="wheel-viewport">
           <div id="wheelCyl" class="wheel-cylinder"></div>
         </div>
-        <span class="wheel-txt">WHEEL<br>▼</span>
+        <button type="button" class="wheel-step-btn" onclick="event.stopPropagation(); microScroll('down')" aria-label="Scroll Down">▼</button>
       </div>
     </div>
   </div>
@@ -768,7 +776,7 @@ function focusNativeKb() {
   const cyl = document.getElementById('wheelCyl');
   if (!wheel || !cyl) return;
 
-  const STEP_PX = 14;
+  const STEP_PX = 8;
   let lastY = null;
   let accumDy = 0;
   let cylOffset = 0;
@@ -780,10 +788,18 @@ function focusNativeKb() {
   }
 
   function emitDetent(dir) {
-    buzz(16);
+    buzz(14);
     playWheelTick();
     sendWsScroll(dir);
   }
+
+  window.microScroll = function(dir) {
+    ensureMouseWs();
+    renderOffset(dir === 'down' ? 10 : -10);
+    wheel.classList.add('spinning');
+    emitDetent(dir);
+    setTimeout(() => wheel.classList.remove('spinning'), 130);
+  };
 
   function handleDragMove(curY) {
     if (lastY === null) return;

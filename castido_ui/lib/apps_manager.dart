@@ -41,6 +41,25 @@ class CastidoAppsConfig {
 class CastidoAppsManager {
   static String? pendingAptPrefill;
 
+  /// Method 2: Generic XDG .desktop Category auto-discovery (zero hardcoded app names).
+  static Future<CastidoInstalledApp?> findFirstInstalledByCategory(String category) async {
+    final target = category.trim().toLowerCase();
+    if (target.isEmpty) return null;
+    try {
+      final apps = await scanDesktopAppsAsync();
+      for (final a in apps) {
+        final cats = a.categories.toLowerCase();
+        if (cats.contains(target) && (target != 'audiovideo' || cats.contains('player') || cats.contains('video'))) {
+          return a;
+        }
+      }
+      for (final a in apps) {
+        if (a.categories.toLowerCase().contains(target)) return a;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Ethical, multi-purpose Built-in OS App Registry (NO movie-only / haram defaults).
   /// Theme designers can simply write {"ref": "youtube"} without bundling icons or package names.
   static const Map<String, Map<String, String>> builtInRegistry = {
@@ -66,7 +85,7 @@ class CastidoAppsManager {
       'color': '#B388FF',
       'type': 'apt',
       'package': 'vlc',
-      'command': 'mpv || vlc',
+      'command': 'vlc',
     },
     'files': {
       'name': 'Files',
