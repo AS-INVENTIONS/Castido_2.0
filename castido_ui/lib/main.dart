@@ -3939,7 +3939,6 @@ _requestOpenConsole(tab: 'guest');
               ),
             ),
           ),
-          ),
         ),
       ),
     );
