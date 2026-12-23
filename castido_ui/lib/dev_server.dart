@@ -345,6 +345,19 @@ class CastidoDevServer {
             final dir = s.substring(2).trim();
             final btn = dir == 'up' ? '4' : '5';
             Process.run('xdotool', ['click', '--clearmodifiers', btn]);
+          } else if (s.startsWith('k:')) {
+            // High-speed WebSocket Live Keystrokes
+            if (s.startsWith('k:t:')) {
+              final ch = s.substring(4);
+              final safe = ch.replaceAll(RegExp(r"[\x00-\x1F\x7F]"), '');
+              if (safe.isNotEmpty) {
+                onAction('guest_key_text', safe);
+              }
+            } else if (s == 'k:b') {
+              onAction('guest_key_backspace', '');
+            } else if (s == 'k:e') {
+              onAction('guest_key_enter', '');
+            }
           }
         });
       } catch (_) {}
