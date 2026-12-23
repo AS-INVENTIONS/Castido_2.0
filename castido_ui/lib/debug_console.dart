@@ -29,6 +29,9 @@ class CastidoDebugConsole extends StatefulWidget {
   final String activeWallpaperPath;
   final bool isDefaultWallpaperLocked;
   final List<String> homeAppNames;
+  final bool isGuestSession;
+  final bool guestAllowThemes;
+  final VoidCallback? onRequestAdminUnlock;
   final String wallpaperFit;
   final double wallpaperAlignX;
   final double wallpaperAlignY;
@@ -79,6 +82,9 @@ class CastidoDebugConsole extends StatefulWidget {
     required this.activeWallpaperPath,
     this.isDefaultWallpaperLocked = false,
     this.homeAppNames = const [],
+    this.isGuestSession = false,
+    this.guestAllowThemes = false,
+    this.onRequestAdminUnlock,
     required this.wallpaperFit,
     required this.wallpaperAlignX,
     required this.wallpaperAlignY,
@@ -144,6 +150,13 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   void initState() {
     super.initState();
     _activeTab = widget.initialTab;
+    if (widget.isGuestSession) {
+      if (_activeTab == 'ui_manager' && !widget.guestAllowThemes) {
+        _activeTab = 'apps';
+      } else if (!const {'ui_manager', 'apps', 'settings'}.contains(_activeTab)) {
+        _activeTab = 'apps';
+      }
+    }
     _bootVol = widget.bootSoundVolume.clamp(0.0, 1.0);
 
     _isolationStatus = CastidoIsolationManager.inspectSync();
@@ -403,33 +416,57 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
   }
 
   Widget _buildUiManagerTab() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+    if (widget.isGuestSession && !widget.guestAllowThemes) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: const Color(0xFF131D33),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.amber.withOpacity(0.5)),
+        ),
+        child: const Column(
           children: [
-            ChoiceChip(
-              label: const Text('Installed Themes'),
-              selected: !_showStoreSubTab,
-              selectedColor: widget.accentColor,
-              backgroundColor: const Color(0xFF131D33),
-              labelStyle: TextStyle(color: !_showStoreSubTab ? Colors.black : Colors.white70, fontWeight: FontWeight.bold, fontSize: 12),
-              onSelected: (_) => setState(() => _showStoreSubTab = false),
-            ),
-            const SizedBox(width: 8),
-            ChoiceChip(
-              avatar: Icon(Icons.cloud_download_rounded, size: 15, color: _showStoreSubTab ? Colors.black : widget.accentColor),
-              label: const Text('GitHub Theme Store'),
-              selected: _showStoreSubTab,
-              selectedColor: widget.accentColor,
-              backgroundColor: const Color(0xFF131D33),
-              labelStyle: TextStyle(color: _showStoreSubTab ? Colors.black : Colors.white70, fontWeight: FontWeight.bold, fontSize: 12),
-              onSelected: (_) => setState(() => _showStoreSubTab = true),
+            Icon(Icons.lock_rounded, color: Colors.amber, size: 36),
+            SizedBox(height: 10),
+            Text(
+              'Theme switching is disabled in Guest Mode by the TV Owner.',
+              style: TextStyle(color: Colors.amber, fontSize: 13, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        if (_showStoreSubTab)
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!widget.isGuestSession) ...[
+          Row(
+            children: [
+              ChoiceChip(
+                label: const Text('Installed Themes'),
+                selected: !_showStoreSubTab,
+                selectedColor: widget.accentColor,
+                backgroundColor: const Color(0xFF131D33),
+                labelStyle: TextStyle(color: !_showStoreSubTab ? Colors.black : Colors.white70, fontWeight: FontWeight.bold, fontSize: 12),
+                onSelected: (_) => setState(() => _showStoreSubTab = false),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                avatar: Icon(Icons.cloud_download_rounded, size: 15, color: _showStoreSubTab ? Colors.black : widget.accentColor),
+                label: const Text('GitHub Theme Store'),
+                selected: _showStoreSubTab,
+                selectedColor: widget.accentColor,
+                backgroundColor: const Color(0xFF131D33),
+                labelStyle: TextStyle(color: _showStoreSubTab ? Colors.black : Colors.white70, fontWeight: FontWeight.bold, fontSize: 12),
+                onSelected: (_) => setState(() => _showStoreSubTab = true),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (!widget.isGuestSession && _showStoreSubTab)
           CastidoThemeStoreView(
             accentColor: widget.accentColor,
             onActivateTheme: widget.onActivateTheme,
@@ -449,8 +486,9 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   icon: Icon(Icons.refresh_rounded, size: 16, color: widget.accentColor),
                   label: Text('Refresh', style: TextStyle(color: widget.accentColor, fontSize: 12)),
                 ),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(
+                if (!widget.isGuestSession) ...[
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: widget.accentColor,
                     foregroundColor: Colors.black,
@@ -486,6 +524,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   icon: Icon(_installing ? Icons.hourglass_top_rounded : Icons.archive_rounded, size: 16),
                   label: Text(_installing ? 'Installing...' : '+ Install .zip', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                 ),
+                ],
               ],
             ),
           ],
@@ -607,7 +646,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                               ],
                             ),
                           ),
-                          if (!entry.isBuiltIn)
+                          if (!widget.isGuestSession && !entry.isBuiltIn)
                             IconButton(
                               tooltip: 'Uninstall Theme',
                               onPressed: () async {
@@ -2047,9 +2086,41 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                       ),
                     ],
                   ),
-                  IconButton(
-                    onPressed: widget.onClose,
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.isGuestSession) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withOpacity(0.15),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.amber.withOpacity(0.6)),
+                          ),
+                          child: const Text(
+                            'GUEST MODE',
+                            style: TextStyle(color: Colors.amber, fontSize: 10.5, fontWeight: FontWeight.w900, letterSpacing: 1.0),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (widget.onRequestAdminUnlock != null)
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: widget.accentColor,
+                              side: BorderSide(color: widget.accentColor.withOpacity(0.6)),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            ),
+                            onPressed: widget.onRequestAdminUnlock,
+                            icon: const Icon(Icons.lock_open_rounded, size: 15),
+                            label: const Text('Admin Unlock', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          ),
+                        const SizedBox(width: 6),
+                      ],
+                      IconButton(
+                        onPressed: widget.onClose,
+                        icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -2063,13 +2134,14 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                 ),
                 child: Row(
                   children: [
-                    _tabButton('console', Icons.dashboard_rounded, 'Console'),
-                    _tabButton('ui_manager', Icons.grid_view_rounded, 'Themes'),
+                    if (!widget.isGuestSession) _tabButton('console', Icons.dashboard_rounded, 'Console'),
+                    if (!widget.isGuestSession || widget.guestAllowThemes)
+                      _tabButton('ui_manager', Icons.grid_view_rounded, 'Themes'),
                     _tabButton('apps', Icons.apps_rounded, 'Apps'),
                     _tabButton('settings', Icons.tune_rounded, 'Settings'),
-                    _tabButton('guest', Icons.qr_code_2_rounded, 'Guest'),
-                    _tabButton('profile', Icons.verified_user_rounded, 'Profile'),
-                    _tabButton('logs', Icons.terminal_rounded, 'Logs'),
+                    if (!widget.isGuestSession) _tabButton('guest', Icons.qr_code_2_rounded, 'Guest'),
+                    if (!widget.isGuestSession) _tabButton('profile', Icons.verified_user_rounded, 'Profile'),
+                    if (!widget.isGuestSession) _tabButton('logs', Icons.terminal_rounded, 'Logs'),
                   ],
                 ),
               ),
@@ -2079,7 +2151,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (_activeTab == 'console') _buildConsoleTab(),
+                      if (!widget.isGuestSession && _activeTab == 'console') _buildConsoleTab(),
                       if (_activeTab == 'ui_manager') _buildUiManagerTab(),
                       if (_activeTab == 'apps')
                         CastidoAppsTab(
@@ -2087,11 +2159,12 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                           onRunSystemTool: widget.onRunSystemTool,
                           onAppsChanged: widget.onAppsChanged,
                           homeAppNames: widget.homeAppNames,
+                          isGuestSession: widget.isGuestSession,
                         ),
                       if (_activeTab == 'settings') _buildSettingsTab(),
-                      if (_activeTab == 'guest') _buildGuestTab(),
-                      if (_activeTab == 'profile') _buildProfileTab(),
-                      if (_activeTab == 'logs') _buildLogsTab(),
+                      if (!widget.isGuestSession && _activeTab == 'guest') _buildGuestTab(),
+                      if (!widget.isGuestSession && _activeTab == 'profile') _buildProfileTab(),
+                      if (!widget.isGuestSession && _activeTab == 'logs') _buildLogsTab(),
                     ],
                   ),
                 ),

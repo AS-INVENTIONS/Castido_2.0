@@ -128,7 +128,7 @@ Widget buildUI(
   origIdx.add(-2);
   if (q.isEmpty) visibleList.add(addTileIdx);
 
-  const int pageSize = 8;
+  const int pageSize = 6;
   final int totalCards = visibleList.length;
   final int totalPages = totalCards == 0 ? 1 : ((totalCards - 1) ~/ pageSize) + 1;
   final int safeSel = totalCards > 0 ? (selectedIdx % totalCards) : 0;
@@ -194,7 +194,7 @@ Widget buildUI(
           color: isSelected ? Color(0x4A0099FF) : Colors.transparent,
         ),
         child: Container(
-          width: 124,
+          width: 118,
           height: 98,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
@@ -429,8 +429,8 @@ Widget buildUI(
 
       // 3. Bottom Horizontal Frosted Glass Dock + Mirror Reflections + ● ○ ○ Dots
       Positioned(
-        left: 0,
-        right: 0,
+        left: 92,
+        right: 16,
         bottom: 18,
         child: Center(
           child: Column(

@@ -44,6 +44,7 @@ pulseaudio-utils
 
 # Networking
 network-manager
+nm-connection-editor
 wpasupplicant
 iw
 iproute2

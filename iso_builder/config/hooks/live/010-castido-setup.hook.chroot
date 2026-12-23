@@ -33,6 +33,17 @@ chown -R castido_admin:castido_admin /home/castido_admin
 chmod 700 /home/castido_admin /home/castido_admin/castido
 chmod 644 /home/castido_admin/castido/knowledge.json 2>/dev/null || true
 
+# Re-lock immutable Default UI assets as root:root read-only
+for IMM_FILE in \
+  "/home/castido_admin/castido/data/flutter_assets/assets/images/wallpaper.png" \
+  "/home/castido_admin/castido/themes/asos_default.json" \
+  "/home/castido_admin/castido/scripts/asos_mimic_wave.dart"; do
+  if [ -f "$IMM_FILE" ]; then
+    chown root:root "$IMM_FILE"
+    chmod 644 "$IMM_FILE"
+  fi
+done
+
 # Ensure LightDM & NetworkManager start on boot
 systemctl enable lightdm NetworkManager 2>/dev/null || true
 

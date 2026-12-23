@@ -76,6 +76,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
   // Debug Console & Error Tracking
   bool _showDebugConsole = false;
+  bool _consoleIsGuestMode = false;
   bool _showLiveLogs = false;
   String? _lastJsonError;
   int _logoTapCount = 0;
@@ -289,7 +290,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       },
       onGuestMouse: _handleGuestMouseInput,
       onGuestMouseFastMove: (dx, dy) {
-        if (!_showDebugConsole && !_showGuestQrPopup && !_showPairingQrPopup) {
+        if (!(_showDebugConsole && !_consoleIsGuestMode) && !_showGuestQrPopup && !_showPairingQrPopup) {
           _fastPointer.moveRelative(dx, dy);
         }
       },
@@ -811,10 +812,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       final targetTab = const {'console', 'themes', 'ui_manager', 'apps', 'settings', 'guest', 'profile', 'logs'}.contains(reqTab)
           ? (reqTab == 'themes' ? 'ui_manager' : reqTab)
           : (reqTab.isNotEmpty ? reqTab : 'console');
-      _requestOpenConsole(tab: targetTab);
+      _requestOpenConsole(tab: targetTab, asGuest: asGuest || _isRecentGuestPointer());
       return;
     } else if (action != null && action.startsWith('guest_key_')) {
-      if (!_guestManager.config.enabled || !_guestManager.config.allowKeyboard || _showDebugConsole || _showGuestQrPopup || _showPairingQrPopup) {
+      if (!_guestManager.config.enabled || !_guestManager.config.allowKeyboard || (_showDebugConsole && !_consoleIsGuestMode) || _showGuestQrPopup || _showPairingQrPopup) {
         CastidoLogger.warn('Guest Input Shield: blocked key injection while console/popup open or guest disabled');
         return;
       }
@@ -1335,9 +1336,30 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
   }
 
-  Future<void> _requestOpenConsole({String tab = 'console'}) async {
+  Future<void> _requestOpenConsole({String tab = 'console', bool asGuest = false}) async {
+    final bool guestTrigger = asGuest || _isRecentGuestPointer();
+    if (guestTrigger) {
+      final norm = tab.trim().toLowerCase();
+      if (const {'console', 'guest', 'profile', 'logs'}.contains(norm)) {
+        _triggerPermissionDenied('Admin Console Locked for Guests');
+        return;
+      }
+      if ((norm == 'ui_manager' || norm == 'themes') && !_guestManager.config.allowThemes) {
+        _triggerPermissionDenied('Theme Switching Disabled for Guests');
+        return;
+      }
+      setState(() {
+        _consoleIsGuestMode = true;
+        _consoleInitialTab = norm == 'themes' ? 'ui_manager' : norm;
+        _showDebugConsole = true;
+      });
+      return;
+    }
+
+    _consoleIsGuestMode = false;
     if (!_profileManager.lockConsoleWithPassword || !_profileManager.hasAdminPassword) {
       setState(() {
+        _consoleIsGuestMode = false;
         _consoleInitialTab = tab;
         _showDebugConsole = true;
       });
@@ -1917,7 +1939,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
   Future<bool> _handleGuestMouseInput(Map<String, dynamic> data) async {
     final kind = (data['kind'] ?? '').toString().toLowerCase();
-    if (_showDebugConsole || _showGuestQrPopup || _showPairingQrPopup) {
+    if ((_showDebugConsole && !_consoleIsGuestMode) || _showGuestQrPopup || _showPairingQrPopup) {
       if (kind == 'click') {
         _triggerPermissionDenied('Protected Admin Console / QR Overlay');
       }
@@ -2219,12 +2241,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
   void _launchApp(Map<String, dynamic> app, {bool asGuest = false}) {
     final cmd = (app['cmd'] ?? '').toString().trim();
+    final bool fromGuest = asGuest || _isRecentGuestPointer();
     if (cmd == '__OPEN_APPS__') {
-      _requestOpenConsole(tab: 'apps');
+      _requestOpenConsole(tab: 'apps', asGuest: fromGuest);
       return;
     }
     if (cmd == '__OPEN_SETTINGS__') {
-      _requestOpenConsole(tab: 'settings');
+      _requestOpenConsole(tab: 'settings', asGuest: fromGuest);
       return;
     }
 
@@ -2248,13 +2271,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           CastidoLogger.warn('Invalid package name rejected for ${app['name']}: $rawCandidate');
           _notify("${app['name']} is not installed. Enter package name in Apps tab.");
         }
-        _requestOpenConsole(tab: 'apps');
+        _requestOpenConsole(tab: 'apps', asGuest: fromGuest);
         return;
       }
-      _safeRunShell(cmd, pauseMedia: true, asGuest: asGuest);
+      _safeRunShell(cmd, pauseMedia: true, asGuest: fromGuest);
       _notify("Launching ${app['name']}...");
     } else {
-      _requestOpenConsole(tab: 'apps');
+      _requestOpenConsole(tab: 'apps', asGuest: fromGuest);
     }
   }
 
@@ -3222,6 +3245,12 @@ _requestOpenConsole(tab: 'guest');
                   }),
                   onGuestChanged: () => setState(() {}),
                   homeAppNames: _apps.map((a) => (a['name'] ?? '').toString()).where((n) => n.isNotEmpty).toList(),
+                  isGuestSession: _consoleIsGuestMode,
+                  guestAllowThemes: _guestManager.config.allowThemes,
+                  onRequestAdminUnlock: () async {
+                    setState(() => _showDebugConsole = false);
+                    await _requestOpenConsole(tab: 'console', asGuest: false);
+                  },
                   onAppsChanged: () => _loadExternalJsonTheme(),
                   onShowPairingQrOnTv: () {
                     _pairingTvRefreshTimer?.cancel();
@@ -3244,7 +3273,7 @@ _requestOpenConsole(tab: 'guest');
                     });
                   },
                   onRunSystemTool: (cmd) {
-                    _safeRunShell(cmd);
+                    _safeRunShell(cmd, asGuest: _consoleIsGuestMode);
                     _notify("Opening Tool...");
                   },
                   onBootSoundVolumeChanged: (vol) async {

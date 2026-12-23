@@ -27,8 +27,11 @@ if [ ! -x "$CASTIDO_DIR/castido_ui" ] && [ -d /opt/castido_master ]; then
   chmod +x "$CASTIDO_DIR/castido_ui"
 fi
 
-# Launch Castido 2.0 OS Shell
+# Launch Castido 2.0 OS Shell with automatic crash-recovery watchdog
 if [ -x "$CASTIDO_DIR/castido_ui" ]; then
   cd "$CASTIDO_DIR"
-  exec ./castido_ui
+  while true; do
+    ./castido_ui || true
+    sleep 1
+  done
 fi

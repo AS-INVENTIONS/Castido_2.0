@@ -7,6 +7,7 @@ import 'app_paths.dart';
 import 'castido_logger.dart';
 import 'tools_store.dart';
 import 'security_guard.dart';
+import 'isolation_manager.dart';
 
 class CastidoInstalledApp {
   final String name;
@@ -378,6 +379,7 @@ class CastidoAppsTab extends StatefulWidget {
   final void Function(String cmd) onRunSystemTool;
   final VoidCallback onAppsChanged;
   final List<String> homeAppNames;
+  final bool isGuestSession;
 
   const CastidoAppsTab({
     super.key,
@@ -385,6 +387,7 @@ class CastidoAppsTab extends StatefulWidget {
     required this.onRunSystemTool,
     required this.onAppsChanged,
     this.homeAppNames = const [],
+    this.isGuestSession = false,
   });
 
   @override
@@ -509,7 +512,9 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
               Icon(Icons.home_rounded, size: 15, color: widget.accentColor),
               const SizedBox(width: 6),
               Text(
-                'ON HOME SCREEN (${homeNames.length}) — CLICK × TO REMOVE',
+                widget.isGuestSession
+                    ? 'ON HOME SCREEN (${homeNames.length})'
+                    : 'ON HOME SCREEN (${homeNames.length}) — CLICK × TO REMOVE',
                 style: const TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.bold,
@@ -541,21 +546,23 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
                       n,
                       style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
                     ),
-                    const SizedBox(width: 4),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => _removeFromHomeByName(n),
-                      child: const Padding(
-                        padding: EdgeInsets.all(2),
-                        child: Icon(Icons.close_rounded, size: 14, color: Colors.redAccent),
+                    if (!widget.isGuestSession) ...[
+                      const SizedBox(width: 4),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _removeFromHomeByName(n),
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(Icons.close_rounded, size: 14, color: Colors.redAccent),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               );
             }).toList(),
           ),
-          if (hiddenNames.isNotEmpty) ...[
+          if (!widget.isGuestSession && hiddenNames.isNotEmpty) ...[
             const SizedBox(height: 10),
             const Text(
               'HIDDEN THEME APPS — CLICK + TO RESTORE',
@@ -795,7 +802,8 @@ Categories=Utility;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
+        if (!widget.isGuestSession)
+          Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
@@ -857,43 +865,68 @@ Categories=Utility;
             ],
           ),
         ),
-        if (_activeSubTab == 'store') _buildToolsStoreView(),
-        if (_activeSubTab == 'installed') ...[
+        if (!widget.isGuestSession && _activeSubTab == 'store') _buildToolsStoreView(),
+        if (widget.isGuestSession || _activeSubTab == 'installed') ...[
           _buildHomeAppsCard(),
-          const Text(
-          'OS UTILITIES & PACKAGE INSTALLER',
-          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _utilChip(Icons.terminal_rounded, 'Terminal', () => widget.onRunSystemTool('x-terminal-emulator || xfce4-terminal || gnome-terminal')),
-            _utilChip(Icons.folder_open_rounded, 'File Manager', () => widget.onRunSystemTool('xdg-open "${getCastidoBaseDir()}"')),
-            _utilChip(Icons.wifi_rounded, 'Network / Wi-Fi', () => widget.onRunSystemTool('nm-connection-editor || x-terminal-emulator -e nmtui')),
-            _utilChip(Icons.edit_note_rounded, 'Edit theme.json', () => widget.onRunSystemTool('xdg-open "${resolveCastidoPath("theme.json")}"')),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-              onPressed: _busy ? null : _installDeb,
-              icon: const Icon(Icons.install_desktop_rounded, size: 16),
-              label: const Text('+ Install .deb', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+          if (widget.isGuestSession)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.amber.withOpacity(0.10),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.amber.withOpacity(0.45)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.lock_outline_rounded, color: Colors.amber, size: 18),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Guest Mode: System Utilities, Terminal & Package Installers are Admin-Locked. You can still browse and launch Guest-safe apps below.',
+                      style: TextStyle(color: Colors.amber, fontSize: 11.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            const Text(
+              'OS UTILITIES & PACKAGE INSTALLER',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
             ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E293B), foregroundColor: widget.accentColor, side: BorderSide(color: widget.accentColor.withOpacity(0.6)), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-              onPressed: _busy ? null : _installAppImage,
-              icon: const Icon(Icons.terminal_rounded, size: 16),
-              label: const Text('+ Install .AppImage', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _utilChip(Icons.terminal_rounded, 'Terminal', () => widget.onRunSystemTool('x-terminal-emulator || xfce4-terminal || gnome-terminal')),
+                _utilChip(Icons.folder_open_rounded, 'File Manager', () => widget.onRunSystemTool('xdg-open "${getCastidoBaseDir()}"')),
+                _utilChip(Icons.wifi_rounded, 'Network / Wi-Fi', () => widget.onRunSystemTool('nm-connection-editor || x-terminal-emulator -e nmtui')),
+                _utilChip(Icons.edit_note_rounded, 'Edit theme.json', () => widget.onRunSystemTool('xdg-open "${resolveCastidoPath("theme.json")}"')),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                  onPressed: _busy ? null : _installDeb,
+                  icon: const Icon(Icons.install_desktop_rounded, size: 16),
+                  label: const Text('+ Install .deb', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E293B), foregroundColor: widget.accentColor, side: BorderSide(color: widget.accentColor.withOpacity(0.6)), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                  onPressed: _busy ? null : _installAppImage,
+                  icon: const Icon(Icons.terminal_rounded, size: 16),
+                  label: const Text('+ Install .AppImage', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E293B), foregroundColor: const Color(0xFF3DDC84), side: BorderSide(color: const Color(0xFF3DDC84).withOpacity(0.6)), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                  onPressed: _busy ? null : _installApk,
+                  icon: const Icon(Icons.android_rounded, size: 16),
+                  label: const Text('+ Install .apk', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                ),
+              ],
             ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E293B), foregroundColor: const Color(0xFF3DDC84), side: BorderSide(color: const Color(0xFF3DDC84).withOpacity(0.6)), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-              onPressed: _busy ? null : _installApk,
-              icon: const Icon(Icons.android_rounded, size: 16),
-              label: const Text('+ Install .apk', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-            ),
+            const SizedBox(height: 14),
           ],
-        ),
-        const SizedBox(height: 14),
 
         Row(
           children: [
@@ -913,28 +946,30 @@ Categories=Utility;
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: 210,
-              child: TextField(
-                controller: _aptCtrl,
-                style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                decoration: InputDecoration(
-                  hintText: 'apt package (e.g. vlc)',
-                  hintStyle: const TextStyle(color: Colors.white38),
-                  isDense: true,
-                  filled: true,
-                  fillColor: const Color(0xFF131D33),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+            if (!widget.isGuestSession) ...[
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 210,
+                child: TextField(
+                  controller: _aptCtrl,
+                  style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                  decoration: InputDecoration(
+                    hintText: 'apt package (e.g. vlc)',
+                    hintStyle: const TextStyle(color: Colors.white38),
+                    isDense: true,
+                    filled: true,
+                    fillColor: const Color(0xFF131D33),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 6),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E293B), foregroundColor: widget.accentColor, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
-              onPressed: _busy ? null : _installApt,
-              child: Text(_busy ? 'Working...' : 'Install apt', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-            ),
+              const SizedBox(width: 6),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E293B), foregroundColor: widget.accentColor, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
+                onPressed: _busy ? null : _installApt,
+                child: Text(_busy ? 'Working...' : 'Install apt', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 12),
@@ -1020,29 +1055,35 @@ Categories=Utility;
                   IconButton(
                     tooltip: 'Launch App',
                     onPressed: () {
-                    if (!CastidoSecurityGuard.isShellCommandSafe(app.execCmd)) {
-                      _toast('Security Alert: Blocked unsafe launch command in .desktop file!');
-                      return;
-                    }
-                    widget.onRunSystemTool(app.execCmd);
-                  },
+                      if (!CastidoSecurityGuard.isShellCommandSafe(app.execCmd)) {
+                        _toast('Security Alert: Blocked unsafe launch command in .desktop file!');
+                        return;
+                      }
+                      if (widget.isGuestSession && !CastidoIsolationManager.isCommandAllowedForGuest(app.execCmd)) {
+                        _toast('Restricted App in Guest Mode!');
+                        return;
+                      }
+                      widget.onRunSystemTool(app.execCmd);
+                    },
                     icon: Icon(Icons.play_arrow_rounded, color: widget.accentColor, size: 20),
                   ),
-                  IconButton(
-                    tooltip: isPinned ? 'Unpin from Home' : 'Pin to Home',
-                    onPressed: () => _togglePin(app),
-                    icon: Icon(isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, color: isPinned ? const Color(0xFF38EF7D) : Colors.white54, size: 18),
-                  ),
-                  IconButton(
-                    tooltip: isHidden ? 'Show on Home' : 'Hide from Home',
-                    onPressed: () => _toggleHide(app),
-                    icon: Icon(isHidden ? Icons.visibility_off_rounded : Icons.visibility_outlined, color: isHidden ? Colors.amber : Colors.white38, size: 18),
-                  ),
-                  IconButton(
-                    tooltip: 'Uninstall',
-                    onPressed: _busy ? null : () => _uninstallApp(app),
-                    icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
-                  ),
+                  if (!widget.isGuestSession) ...[
+                    IconButton(
+                      tooltip: isPinned ? 'Unpin from Home' : 'Pin to Home',
+                      onPressed: () => _togglePin(app),
+                      icon: Icon(isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, color: isPinned ? const Color(0xFF38EF7D) : Colors.white54, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: isHidden ? 'Show on Home' : 'Hide from Home',
+                      onPressed: () => _toggleHide(app),
+                      icon: Icon(isHidden ? Icons.visibility_off_rounded : Icons.visibility_outlined, color: isHidden ? Colors.amber : Colors.white38, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: 'Uninstall',
+                      onPressed: _busy ? null : () => _uninstallApp(app),
+                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                    ),
+                  ],
                 ],
               ),
             );
