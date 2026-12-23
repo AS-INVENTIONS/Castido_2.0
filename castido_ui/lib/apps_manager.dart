@@ -8,6 +8,7 @@ import 'castido_logger.dart';
 import 'tools_store.dart';
 import 'security_guard.dart';
 import 'isolation_manager.dart';
+import 'guest_manager.dart';
 
 class CastidoInstalledApp {
   final String name;
