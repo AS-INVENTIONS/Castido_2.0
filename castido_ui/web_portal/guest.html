@@ -469,7 +469,30 @@ let drawerMode = 'keyboard';
 let mouseWs = null;
 let toastTimer = null;
 
-function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms || 12); } catch (_) {} }
+function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms || 16); } catch (_) {} }
+let _tickCtx = null;
+function playWheelTick() {
+  try {
+    if (!_tickCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) _tickCtx = new AC();
+    }
+    if (!_tickCtx) return;
+    if (_tickCtx.state === 'suspended') _tickCtx.resume().catch(() => {});
+    const now = _tickCtx.currentTime;
+    const osc = _tickCtx.createOscillator();
+    const gain = _tickCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1150, now);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.016);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
+    osc.connect(gain);
+    gain.connect(_tickCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.02);
+  } catch (_) {}
+}
 function showToast(msg, kind) {
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -745,70 +768,82 @@ function focusNativeKb() {
   const cyl = document.getElementById('wheelCyl');
   if (!wheel || !cyl) return;
 
-  let startY = null;
+  const STEP_PX = 14;
+  let lastY = null;
+  let accumDy = 0;
   let cylOffset = 0;
   let mouseDragging = false;
 
-  function spinStep(dir, pxDelta) {
-    cylOffset += pxDelta;
+  function renderOffset(dy) {
+    cylOffset += dy;
     cyl.style.backgroundPosition = '0px ' + cylOffset + 'px';
-    wheel.classList.add('spinning');
-    buzz(5);
+  }
+
+  function emitDetent(dir) {
+    buzz(16);
+    playWheelTick();
     sendWsScroll(dir);
+  }
+
+  function handleDragMove(curY) {
+    if (lastY === null) return;
+    const dy = curY - lastY;
+    lastY = curY;
+    renderOffset(dy);
+    accumDy += dy;
+    while (Math.abs(accumDy) >= STEP_PX) {
+      const dir = accumDy > 0 ? 'down' : 'up';
+      emitDetent(dir);
+      accumDy += accumDy > 0 ? -STEP_PX : STEP_PX;
+    }
   }
 
   wheel.addEventListener('touchstart', (e) => {
     ensureMouseWs();
-    startY = e.touches[0].clientY;
+    lastY = e.touches[0].clientY;
+    accumDy = 0;
     wheel.classList.add('spinning');
+    buzz(12);
+    playWheelTick();
   }, { passive: true });
 
   wheel.addEventListener('touchmove', (e) => {
-    if (startY === null) return;
+    if (lastY === null) return;
     e.preventDefault();
-    const curY = e.touches[0].clientY;
-    const dy = curY - startY;
-    if (Math.abs(dy) >= 12) {
-      spinStep(dy < 0 ? 'down' : 'up', dy);
-      startY = curY;
-    }
+    handleDragMove(e.touches[0].clientY);
   }, { passive: false });
 
-  wheel.addEventListener('touchend', () => {
-    startY = null;
+  function stopDrag() {
+    lastY = null;
+    accumDy = 0;
+    mouseDragging = false;
     wheel.classList.remove('spinning');
-  });
+  }
 
-  wheel.addEventListener('touchcancel', () => {
-    startY = null;
-    wheel.classList.remove('spinning');
-  });
+  wheel.addEventListener('touchend', stopDrag);
+  wheel.addEventListener('touchcancel', stopDrag);
 
   wheel.addEventListener('mousedown', (e) => {
     ensureMouseWs();
     mouseDragging = true;
-    startY = e.clientY;
+    lastY = e.clientY;
+    accumDy = 0;
     wheel.classList.add('spinning');
   });
   window.addEventListener('mousemove', (e) => {
-    if (!mouseDragging || startY === null) return;
-    const dy = e.clientY - startY;
-    if (Math.abs(dy) >= 12) {
-      spinStep(dy < 0 ? 'down' : 'up', dy);
-      startY = e.clientY;
-    }
+    if (!mouseDragging) return;
+    handleDragMove(e.clientY);
   });
   window.addEventListener('mouseup', () => {
-    if (mouseDragging) {
-      mouseDragging = false;
-      startY = null;
-      wheel.classList.remove('spinning');
-    }
+    if (mouseDragging) stopDrag();
   });
   wheel.addEventListener('wheel', (e) => {
     e.preventDefault();
-    spinStep(e.deltaY > 0 ? 'down' : 'up', e.deltaY > 0 ? -12 : 12);
-    setTimeout(() => wheel.classList.remove('spinning'), 160);
+    const dir = e.deltaY > 0 ? 'down' : 'up';
+    renderOffset(e.deltaY > 0 ? 14 : -14);
+    wheel.classList.add('spinning');
+    emitDetent(dir);
+    setTimeout(() => wheel.classList.remove('spinning'), 150);
   }, { passive: false });
 })();
 

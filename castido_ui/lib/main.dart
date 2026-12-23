@@ -151,6 +151,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   double _navBarProximity = 1.0;
   Timer? _navBarHideTimer;
   Process? _floatingNavProc;
+  bool _floatingPillActive = false;
+  String _lastNavPillJson = '';
   bool _showRecentWindows = false;
   List<Map<String, String>> _recentWindows = [];
   final CastidoFastPointer _fastPointer = CastidoFastPointer();
@@ -308,16 +310,31 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
   Future<void> _syncFloatingNavPillState() async {
     try {
-      final f = File(resolveCastidoPath('nav_pill_state.json'));
-      await f.writeAsString(jsonEncode({
+      final payload = jsonEncode({
         'enabled': _navBarEnabled,
+        'suppress': _showDebugConsole || _showBootSplash || _showRecentWindows,
         'anchor': _navBarAnchor,
         'shape': _navBarShape,
         'color': _colorHex(_navBarColor),
         'accent': _colorHex(_accentColor),
         'autoHideSeconds': _navBarAutoHideSec,
-      }));
+      });
+      if (payload == _lastNavPillJson) return;
+      _lastNavPillJson = payload;
+      final f = File(resolveCastidoPath('nav_pill_state.json'));
+      await f.writeAsString(payload);
     } catch (_) {}
+  }
+
+  File? _snapshotFileForWinId(String rawId) {
+    final s = rawId.trim();
+    if (s.isEmpty) return null;
+    final int? decId = s.startsWith('0x') || s.startsWith('0X')
+        ? int.tryParse(s.substring(2), radix: 16)
+        : int.tryParse(s);
+    if (decId == null || decId <= 0) return null;
+    final f = File(resolveCastidoPath('recent_snaps/snap_$decId.png'));
+    return f.existsSync() ? f : null;
   }
 
   Future<void> _startFloatingNavPill() async {
@@ -325,12 +342,20 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     final scriptPath = resolveCastidoPath('scripts/floating_nav_pill.py');
     if (!File(scriptPath).existsSync()) return;
     final statePath = resolveCastidoPath('nav_pill_state.json');
+    final snapDir = resolveCastidoPath('recent_snaps');
+    try { Directory(snapDir).createSync(recursive: true); } catch (_) {}
     try {
-      final proc = await Process.start('python3', [scriptPath, statePath, '$pid']);
+      final proc = await Process.start('python3', [scriptPath, statePath, '$pid', snapDir]);
       _floatingNavProc = proc;
       proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((raw) async {
         final cmd = raw.trim().toLowerCase();
         if (!mounted || cmd.isEmpty) return;
+        if (cmd == 'ready') {
+          if (!_floatingPillActive) {
+            setState(() => _floatingPillActive = true);
+          }
+          return;
+        }
         final fromGuest = _isRecentGuestPointer();
         if (cmd == 'back') {
           await _handleOsBackAction(asGuest: fromGuest);
@@ -359,7 +384,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         }
       });
       proc.exitCode.then((_) {
-        if (identical(_floatingNavProc, proc)) _floatingNavProc = null;
+        if (identical(_floatingNavProc, proc)) {
+          _floatingNavProc = null;
+          if (mounted && _floatingPillActive) {
+            setState(() => _floatingPillActive = false);
+          } else {
+            _floatingPillActive = false;
+          }
+        }
       });
     } catch (e) {
       CastidoLogger.warn('Floating nav pill skipped: $e');
@@ -1778,10 +1810,16 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           final m = RegExp(r'^(0x[0-9a-fA-F]+)\s+\S+\s+\S+\s+(.+)$').firstMatch(t);
           final winId = m != null ? m.group(1)! : '';
           final winTitle = m != null ? m.group(2)! : t;
+          final tl = winTitle.toLowerCase();
+          if (tl.contains('castidonavpill') || tl.contains('floating_nav_pill') || tl.contains('castido 2.0')) continue;
           if (fromGuest) {
             if (CastidoIsolationManager.isWindowTitleBlockedForGuest(winTitle)) continue;
-            final isAllowed = _guestManager.config.allowedApps.any((a) => winTitle.toLowerCase().contains(a.toLowerCase()));
+            final isAllowed = _guestManager.config.allowedApps.any((a) => tl.contains(a.toLowerCase()));
             if (!isAllowed) continue;
+          }
+          final snap = _snapshotFileForWinId(winId);
+          if (snap != null) {
+            try { await FileImage(snap).evict(); } catch (_) {}
           }
           wins.add({'id': winId, 'title': winTitle});
         }
@@ -2958,6 +2996,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
   @override
   Widget build(BuildContext context) {
+    _syncFloatingNavPillState();
     final size = MediaQuery.of(context).size;
     _lastScreenSize = size;
     final selectedApp = _apps.isNotEmpty ? _apps[_selectedIndex] : null;
@@ -3244,7 +3283,7 @@ _requestOpenConsole(tab: 'guest');
 
               // Protected AS-INVENTIONS Vault HUD (Unified Rendered Pixel + WCAG Contrast)
               _buildProtectedLogoHud(size),
-              if (_navBarEnabled && !_showDebugConsole && !_showBootSplash) _buildAutoHideNavPill(size),
+              if (_navBarEnabled && !_floatingPillActive && !_showDebugConsole && !_showBootSplash) _buildAutoHideNavPill(size),
               if (_showRecentWindows && !_showDebugConsole) _buildRecentWindowsOverlay(),
               if (_showVolumeOsd) _buildVolumeOsd(),
               if (_permissionDeniedMsg != null) _buildPermissionDeniedOsd(),
@@ -3486,6 +3525,7 @@ _requestOpenConsole(tab: 'guest');
   }
 
   Widget _buildAutoHideNavPill(Size size) {
+    _syncFloatingNavPillState();
     Alignment align = Alignment.bottomCenter;
     EdgeInsets pad = const EdgeInsets.only(bottom: 18);
     switch (_navBarAnchor) {
@@ -3623,6 +3663,7 @@ _requestOpenConsole(tab: 'guest');
   }
 
   Widget _buildRecentWindowsOverlay() {
+    _syncFloatingNavPillState();
     Map<String, dynamic> styleForWindow(String title) {
       final t = title.toLowerCase();
       if (t.contains('youtube')) {
@@ -3820,38 +3861,105 @@ _requestOpenConsole(tab: 'guest');
                                       ),
                                     ),
                                     Expanded(
-                                      child: Container(
-                                        margin: const EdgeInsets.symmetric(horizontal: 12),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withOpacity(0.32),
-                                          borderRadius: BorderRadius.circular(18),
-                                          border: Border.all(color: Colors.white10),
-                                        ),
-                                        child: Column(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(16),
+                                      child: Builder(
+                                        builder: (_) {
+                                          final snapFile = _snapshotFileForWinId(id);
+                                          if (snapFile != null) {
+                                            return Container(
+                                              margin: const EdgeInsets.symmetric(horizontal: 12),
                                               decoration: BoxDecoration(
-                                                shape: BoxShape.circle,
-                                                color: cardColor.withOpacity(0.16),
-                                                border: Border.all(color: cardColor.withOpacity(0.5)),
+                                                borderRadius: BorderRadius.circular(18),
+                                                border: Border.all(color: Colors.white12),
                                               ),
-                                              child: Icon(cardIcon, color: cardColor, size: 36),
-                                            ),
-                                            const SizedBox(height: 12),
-                                            Padding(
-                                              padding: const EdgeInsets.symmetric(horizontal: 12),
-                                              child: Text(
-                                                title,
-                                                maxLines: 2,
-                                                textAlign: TextAlign.center,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                                              child: ClipRRect(
+                                                borderRadius: BorderRadius.circular(17),
+                                                child: Stack(
+                                                  fit: StackFit.expand,
+                                                  children: [
+                                                    Image.file(
+                                                      snapFile,
+                                                      fit: BoxFit.cover,
+                                                      gaplessPlayback: true,
+                                                      errorBuilder: (_, __, ___) => Center(
+                                                        child: Icon(cardIcon, color: cardColor, size: 42),
+                                                      ),
+                                                    ),
+                                                    Positioned(
+                                                      top: 8,
+                                                      left: 8,
+                                                      child: Container(
+                                                        padding: const EdgeInsets.all(6),
+                                                        decoration: BoxDecoration(
+                                                          shape: BoxShape.circle,
+                                                          color: const Color(0xCC060C18),
+                                                          border: Border.all(color: cardColor.withOpacity(0.8), width: 1.2),
+                                                        ),
+                                                        child: Icon(cardIcon, color: cardColor, size: 16),
+                                                      ),
+                                                    ),
+                                                    Positioned(
+                                                      left: 0,
+                                                      right: 0,
+                                                      bottom: 0,
+                                                      child: Container(
+                                                        padding: const EdgeInsets.fromLTRB(10, 18, 10, 8),
+                                                        decoration: BoxDecoration(
+                                                          gradient: LinearGradient(
+                                                            begin: Alignment.topCenter,
+                                                            end: Alignment.bottomCenter,
+                                                            colors: [
+                                                              Colors.transparent,
+                                                              Colors.black.withOpacity(0.86),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                        child: Text(
+                                                          title,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
                                               ),
+                                            );
+                                          }
+                                          return Container(
+                                            margin: const EdgeInsets.symmetric(horizontal: 12),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withOpacity(0.32),
+                                              borderRadius: BorderRadius.circular(18),
+                                              border: Border.all(color: Colors.white10),
                                             ),
-                                          ],
-                                        ),
+                                            child: Column(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                Container(
+                                                  padding: const EdgeInsets.all(16),
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    color: cardColor.withOpacity(0.16),
+                                                    border: Border.all(color: cardColor.withOpacity(0.5)),
+                                                  ),
+                                                  child: Icon(cardIcon, color: cardColor, size: 36),
+                                                ),
+                                                const SizedBox(height: 12),
+                                                Padding(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                                  child: Text(
+                                                    title,
+                                                    maxLines: 2,
+                                                    textAlign: TextAlign.center,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        },
                                       ),
                                     ),
                                     Padding(
