@@ -964,6 +964,60 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
         ],
 
         const Text(
+          'PERMITTED APPS IN GUEST MODE (ALLOWLIST)',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131D33),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Only checked apps are visible, launchable, and manageable for guests:',
+                style: TextStyle(color: Colors.white60, fontSize: 11),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: widget.homeAppNames.where((n) => !const {'settings', 'apps', 'add'}.contains(n.toLowerCase())).map((name) {
+                  final isAllowed = widget.guestManager.isAppAllowed(name);
+                  return FilterChip(
+                    label: Text(name),
+                    selected: isAllowed,
+                    selectedColor: widget.accentColor,
+                    backgroundColor: const Color(0xFF090F1D),
+                    labelStyle: TextStyle(
+                      color: isAllowed ? Colors.black : Colors.white70,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                    onSelected: (val) async {
+                      final list = List<String>.from(widget.guestManager.config.allowedApps);
+                      if (val) {
+                        if (!list.any((a) => a.toLowerCase() == name.toLowerCase())) list.add(name);
+                      } else {
+                        list.removeWhere((a) => a.toLowerCase() == name.toLowerCase());
+                      }
+                      await widget.guestManager.updatePermissions(allowedApps: list);
+                      setState(() {});
+                      widget.onGuestChanged();
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text(
           'GUEST PERMISSIONS (ADMIN LOCKS SENSITIVE CONTROLS)',
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 1.1),
         ),
@@ -2171,6 +2225,7 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                           onAppsChanged: widget.onAppsChanged,
                           homeAppNames: widget.homeAppNames,
                           isGuestSession: widget.isGuestSession,
+                          guestAllowedApps: widget.guestManager.config.allowedApps,
                         ),
                       if (_activeTab == 'settings') _buildSettingsTab(),
                       if (!widget.isGuestSession && _activeTab == 'guest') _buildGuestTab(),

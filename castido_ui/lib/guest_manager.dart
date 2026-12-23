@@ -17,6 +17,7 @@ class CastidoGuestConfig {
   bool allowKeyboard;
   bool allowTouchpad;
   bool allowShareQr;
+  List<String> allowedApps;
 
   CastidoGuestConfig({
     this.enabled = false,
@@ -30,6 +31,7 @@ class CastidoGuestConfig {
     this.allowKeyboard = true,
     this.allowTouchpad = false,
     this.allowShareQr = true,
+    this.allowedApps = const ['YouTube', 'Browser', 'Media', 'Files', 'Facebook', 'Instagram'],
   });
 
   Map<String, dynamic> toJson() => {
@@ -44,6 +46,7 @@ class CastidoGuestConfig {
         'allowKeyboard': allowKeyboard,
         'allowTouchpad': allowTouchpad,
         'allowShareQr': allowShareQr,
+        'allowedApps': allowedApps,
       };
 
   factory CastidoGuestConfig.fromJson(Map<String, dynamic> j) {
@@ -59,6 +62,9 @@ class CastidoGuestConfig {
       allowKeyboard: j['allowKeyboard'] != false,
       allowTouchpad: j['allowTouchpad'] == true,
       allowShareQr: j['allowShareQr'] != false,
+      allowedApps: (j['allowedApps'] is List)
+          ? (j['allowedApps'] as List).map((e) => e.toString()).toList()
+          : const ['YouTube', 'Browser', 'Media', 'Files', 'Facebook', 'Instagram'],
     );
   }
 }
@@ -140,6 +146,7 @@ class CastidoGuestManager {
     bool? allowKeyboard,
     bool? allowTouchpad,
     bool? allowShareQr,
+    List<String>? allowedApps,
   }) async {
     if (allowDpad != null) config.allowDpad = allowDpad;
     if (allowVolume != null) config.allowVolume = allowVolume;
@@ -148,6 +155,7 @@ class CastidoGuestManager {
     if (allowKeyboard != null) config.allowKeyboard = allowKeyboard;
     if (allowTouchpad != null) config.allowTouchpad = allowTouchpad;
     if (allowShareQr != null) config.allowShareQr = allowShareQr;
+    if (allowedApps != null) config.allowedApps = List<String>.from(allowedApps);
     await save();
   }
 
@@ -155,6 +163,12 @@ class CastidoGuestManager {
     config.wifiSsid = ssid.trim();
     config.wifiPassword = password;
     await save();
+  }
+
+  bool isAppAllowed(String appName) {
+    final clean = appName.trim().toLowerCase();
+    if (clean.isEmpty) return false;
+    return config.allowedApps.any((a) => a.trim().toLowerCase() == clean);
   }
 
   bool isTokenValid(String? token) {

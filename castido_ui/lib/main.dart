@@ -834,6 +834,26 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           return;
         }
         if (winClass == 'castido') {
+          if (_showEvalSearchBar) {
+            setState(() {
+              if (kind == 'text') {
+                _evalSearchCtrl.text = val;
+                _evalSearchQuery = val;
+              } else if (kind == 'backspace') {
+                if (_evalSearchCtrl.text.isNotEmpty) {
+                  _evalSearchCtrl.text = _evalSearchCtrl.text.substring(0, _evalSearchCtrl.text.length - 1);
+                  _evalSearchQuery = _evalSearchCtrl.text;
+                }
+              } else if (kind == 'clear') {
+                _evalSearchCtrl.clear();
+                _evalSearchQuery = '';
+              } else if (kind == 'enter') {
+                _showEvalSearchBar = false;
+                _focusNode.requestFocus();
+              }
+            });
+            return;
+          }
           if (_engineMode == 'eval' && !_showDebugConsole) {
             if (kind == 'enter') {
               _launchEvalSelected(asGuest: true);
@@ -1632,8 +1652,10 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           final m = RegExp(r'^(0x[0-9a-fA-F]+)\s+\S+\s+\S+\s+(.+)$').firstMatch(t);
           final winId = m != null ? m.group(1)! : '';
           final winTitle = m != null ? m.group(2)! : t;
-          if (fromGuest && CastidoIsolationManager.isWindowTitleBlockedForGuest(winTitle)) {
-            continue;
+          if (fromGuest) {
+            if (CastidoIsolationManager.isWindowTitleBlockedForGuest(winTitle)) continue;
+            final isAllowed = _guestManager.config.allowedApps.any((a) => winTitle.toLowerCase().contains(a.toLowerCase()));
+            if (!isAllowed) continue;
           }
           wins.add({'id': winId, 'title': winTitle});
         }
@@ -1938,7 +1960,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   }
 
   bool _isRecentGuestPointer() {
-    return DateTime.now().difference(_lastGuestPointerAt).inMilliseconds < 700;
+    return _consoleIsGuestMode || DateTime.now().difference(_lastGuestPointerAt).inMilliseconds < 15000;
   }
 
   void _triggerPermissionDenied(String reason) {
@@ -1983,9 +2005,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     if (kind == 'scroll') {
       final btn = (data['dir'] ?? 'down').toString().toLowerCase() == 'up' ? '4' : '5';
       if (winClass == 'media' && targetWinId != null) {
-        await Process.run('xdotool', ['click', '--window', targetWinId, btn]);
+        await Process.run('xdotool', ['click', '--window', targetWinId, '--repeat', '5', btn]);
       } else {
-        await Process.run('xdotool', ['click', btn]);
+        await Process.run('xdotool', ['click', '--repeat', '5', btn]);
       }
       return true;
     } else if (kind == 'click') {
@@ -2258,6 +2280,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   void _launchApp(Map<String, dynamic> app, {bool asGuest = false}) {
     final cmd = (app['cmd'] ?? '').toString().trim();
     final bool fromGuest = asGuest || _isRecentGuestPointer();
+    if (fromGuest && cmd != '__OPEN_APPS__' && cmd != '__OPEN_SETTINGS__') {
+      final appName = (app['name'] ?? '').toString();
+      if (!_guestManager.isAppAllowed(appName)) {
+        _triggerPermissionDenied('App Not Permitted in Guest Mode: $appName');
+        return;
+      }
+    }
     if (cmd == '__OPEN_APPS__') {
       _requestOpenConsole(tab: 'apps', asGuest: fromGuest);
       return;
@@ -3422,12 +3451,15 @@ _requestOpenConsole(tab: 'guest');
   Widget _buildRecentWindowsOverlay() {
     return Positioned.fill(
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => _showRecentWindows = false),
         child: Container(
           color: Colors.black.withOpacity(0.55),
           child: Center(
-            child: Container(
-              width: 420,
+            child: GestureDetector(
+              onTap: () {}, // Prevent backdrop tap bubbling
+              child: Container(
+                width: 440,
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 color: const Color(0xFF0B1120),
@@ -3484,6 +3516,26 @@ _requestOpenConsole(tab: 'guest');
                                 await Process.run('wmctrl', ['-i', '-a', id]);
                               }
                             },
+                            trailing: IconButton(
+                              tooltip: 'Close Window',
+                              icon: const Icon(Icons.close_rounded, color: Colors.redAccent, size: 18),
+                              onPressed: () async {
+                                final fromGuest = _isRecentGuestPointer();
+                                if (fromGuest) {
+                                  final isAllowed = _guestManager.config.allowedApps.any((a) => title.toLowerCase().contains(a.toLowerCase()));
+                                  if (!isAllowed) {
+                                    _triggerPermissionDenied('Cannot close protected window in Guest Mode');
+                                    return;
+                                  }
+                                }
+                                if (id.isNotEmpty) {
+                                  await Process.run('wmctrl', ['-i', '-c', id]);
+                                  if (mounted) {
+                                    setState(() => _recentWindows.removeWhere((x) => (x['id'] ?? '') == id));
+                                  }
+                                }
+                              },
+                            ),
                           );
                         },
                       ),
@@ -3491,6 +3543,7 @@ _requestOpenConsole(tab: 'guest');
                 ],
               ),
             ),
+          ),
           ),
         ),
       ),

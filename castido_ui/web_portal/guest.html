@@ -192,6 +192,25 @@
   .mode-tab.active { background: linear-gradient(135deg, #00a3ff, #00f5d4); color: #04101f; }
   .close-btn { padding: 7px 12px; font-size: 12px; border-radius: 10px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; cursor: pointer; }
 
+  .tp-wrap { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
+  .tp-wrap .touchpad { flex: 1; margin-bottom: 0; }
+  .scroll-strip {
+    width: 46px; border-radius: 18px;
+    background: radial-gradient(circle at center, #091a38 0%, #030814 100%);
+    border: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    padding: 8px 0; touch-action: none; user-select: none; cursor: ns-resize;
+    box-shadow: inset 0 0 16px rgba(0,0,0,0.7);
+  }
+  .scroll-strip:active { border-color: var(--accent); background: rgba(0, 163, 255, 0.16); }
+  .scroll-arrow { font-size: 11px; color: var(--accent); font-weight: 900; }
+  .scroll-thumb { width: 18px; height: 32px; border-radius: 9px; background: rgba(56, 189, 248, 0.35); border: 1px solid #7ce8ff; }
+  .scroll-label { font-size: 8px; font-weight: 800; letter-spacing: 1.2px; color: var(--muted); transform: rotate(90deg); margin: 6px 0; }
+  .speed-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 6px; }
+  .speed-label { font-size: 10.5px; font-weight: 800; color: #7dd3fc; letter-spacing: 0.8px; }
+  .speed-val { font-size: 11.5px; font-weight: 800; color: #fff; min-width: 34px; font-family: monospace; }
+  .speed-row input[type=range] { flex: 1; margin: 0; accent-color: var(--accent); height: 6px; }
+
   .touchpad {
     position: relative; overflow: hidden; height: 225px;
     background: radial-gradient(circle at center, #081227 0%, #02050d 100%);
@@ -304,9 +323,22 @@
   </div>
 
   <div id="tpPane" class="hidden">
-    <div id="touchArea" class="touchpad">
-      <div id="touchOrb" class="touch-orb"></div>
-      <span>SLIDE: MOVE • TAP: CLICK • 2× TAP: DBL • HOLD: RIGHT</span>
+    <div class="tp-wrap">
+      <div id="touchArea" class="touchpad">
+        <div id="touchOrb" class="touch-orb"></div>
+        <span>SLIDE: MOVE • TAP: CLICK • 2×: DBL</span>
+      </div>
+      <div id="scrollStrip" class="scroll-strip">
+        <span class="scroll-arrow">▲</span>
+        <div class="scroll-thumb"></div>
+        <span class="scroll-label">SCROLL</span>
+        <span class="scroll-arrow">▼</span>
+      </div>
+    </div>
+    <div class="speed-row">
+      <span class="speed-label">SPEED:</span>
+      <input id="speedSlider" type="range" min="0.5" max="3.0" step="0.25" value="1.5" oninput="updateSpeed(this.value)">
+      <span id="speedVal" class="speed-val">1.5×</span>
     </div>
     <div class="row">
       <button class="act" onclick="gMouse({kind:'click',button:1})">Left</button>
@@ -571,9 +603,25 @@ function kbPressChar(ch) {
   }
 })();
 
+let pointerSpeed = parseFloat(localStorage.getItem('castido_pointer_speed') || '1.5');
+if (isNaN(pointerSpeed) || pointerSpeed < 0.5 || pointerSpeed > 3.0) pointerSpeed = 1.5;
+function updateSpeed(val) {
+  pointerSpeed = parseFloat(val) || 1.5;
+  const lbl = document.getElementById('speedVal');
+  if (lbl) lbl.textContent = pointerSpeed.toFixed(1) + '×';
+  localStorage.setItem('castido_pointer_speed', pointerSpeed.toString());
+}
+window.addEventListener('DOMContentLoaded', () => {
+  const sl = document.getElementById('speedSlider');
+  const lbl = document.getElementById('speedVal');
+  if (sl) sl.value = pointerSpeed;
+  if (lbl) lbl.textContent = pointerSpeed.toFixed(1) + '×';
+});
+
 (function initTouchpad() {
   const area = document.getElementById('touchArea');
   const orb = document.getElementById('touchOrb');
+  const strip = document.getElementById('scrollStrip');
   if (!area || !orb) return;
   let lastX = null, lastY = null, pendingX = 0, pendingY = 0;
   let sendingMove = false, rafScheduled = false;
@@ -625,7 +673,7 @@ function kbPressChar(ch) {
     lastX = cx; lastY = cy;
     const dist = Math.hypot(dx, dy);
     if (dist > 1.2) { moved = true; clearTimeout(holdTimer); }
-    const gain = dist > 16 ? 4.8 : (dist > 6 ? 3.4 : 2.4);
+    const gain = (dist > 16 ? 4.8 : (dist > 6 ? 3.4 : 2.4)) * pointerSpeed;
     pendingX += dx * gain; pendingY += dy * gain;
     scheduleFlush();
   }
@@ -645,9 +693,47 @@ function kbPressChar(ch) {
       }
     }
   }
-  area.addEventListener('touchstart', (e) => { if (e.touches.length === 1) startPointer(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
-  area.addEventListener('touchmove', (e) => { if (e.touches.length === 1 && lastX !== null) { e.preventDefault(); movePointer(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });
-  area.addEventListener('touchend', endPointer);
+  let twoFingerStartY = null;
+  area.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) startPointer(e.touches[0].clientX, e.touches[0].clientY);
+    else if (e.touches.length === 2) twoFingerStartY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+  }, { passive: true });
+  area.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 1 && lastX !== null) {
+      e.preventDefault(); movePointer(e.touches[0].clientX, e.touches[0].clientY);
+    } else if (e.touches.length === 2 && twoFingerStartY !== null) {
+      e.preventDefault();
+      const curY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      const dy = curY - twoFingerStartY;
+      if (Math.abs(dy) > 12) {
+        gMouse({ kind: 'scroll', dir: dy < 0 ? 'down' : 'up' });
+        twoFingerStartY = curY;
+      }
+    }
+  }, { passive: false });
+  area.addEventListener('touchend', (e) => {
+    if (e.touches.length < 2) twoFingerStartY = null;
+    endPointer();
+  });
+
+  if (strip) {
+    let stripStartY = null;
+    strip.addEventListener('touchstart', (e) => {
+      stripStartY = e.touches[0].clientY;
+      buzz(8);
+    }, { passive: true });
+    strip.addEventListener('touchmove', (e) => {
+      if (stripStartY === null) return;
+      e.preventDefault();
+      const curY = e.touches[0].clientY;
+      const dy = curY - stripStartY;
+      if (Math.abs(dy) > 10) {
+        gMouse({ kind: 'scroll', dir: dy < 0 ? 'down' : 'up' });
+        stripStartY = curY;
+      }
+    }, { passive: false });
+    strip.addEventListener('touchend', () => { stripStartY = null; });
+  }
   area.addEventListener('touchcancel', endPointer);
   let mouseDown = false;
   area.addEventListener('mousedown', (e) => { mouseDown = true; startPointer(e.clientX, e.clientY); });

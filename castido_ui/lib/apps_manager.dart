@@ -380,6 +380,7 @@ class CastidoAppsTab extends StatefulWidget {
   final VoidCallback onAppsChanged;
   final List<String> homeAppNames;
   final bool isGuestSession;
+  final List<String> guestAllowedApps;
 
   const CastidoAppsTab({
     super.key,
@@ -388,6 +389,7 @@ class CastidoAppsTab extends StatefulWidget {
     required this.onAppsChanged,
     this.homeAppNames = const [],
     this.isGuestSession = false,
+    this.guestAllowedApps = const ['YouTube', 'Browser', 'Media', 'Files', 'Facebook', 'Instagram'],
   });
 
   @override
@@ -797,7 +799,13 @@ Categories=Utility;
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _allApps.where((a) => _query.isEmpty || a.name.toLowerCase().contains(_query)).toList();
+    final filtered = _allApps
+        .where((a) => _query.isEmpty || a.name.toLowerCase().contains(_query))
+        .where((a) {
+          if (!widget.isGuestSession) return true;
+          return widget.guestAllowedApps.any((g) => g.toLowerCase() == a.name.toLowerCase());
+        })
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
