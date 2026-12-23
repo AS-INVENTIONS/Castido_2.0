@@ -154,6 +154,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   bool _floatingPillActive = false;
   String _lastNavPillJson = '';
   bool _showRecentWindows = false;
+  int _recentSelectedIndex = 0;
+  final ScrollController _recentScrollCtrl = ScrollController();
+  bool _navBarTempHidden = false;
   List<Map<String, String>> _recentWindows = [];
   final CastidoFastPointer _fastPointer = CastidoFastPointer();
   static const String _defaultFixedWallpaperAsset = 'assets/images/wallpaper.png';
@@ -334,20 +337,34 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         : int.tryParse(s);
     if (decId == null || decId <= 0) return null;
     final f = File(resolveCastidoPath('recent_snaps/snap_$decId.png'));
-    return f.existsSync() ? f : null;
+    try {
+      if (f.existsSync() && f.lengthSync() > 2048) return f;
+    } catch (_) {}
+    return null;
   }
 
   Future<void> _startFloatingNavPill() async {
     if (_floatingNavProc != null) return;
-    final scriptPath = resolveCastidoPath('scripts/floating_nav_pill.py');
-    if (!File(scriptPath).existsSync()) return;
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final cand1 = resolveCastidoPath('scripts/floating_nav_pill.py');
+    final cand2 = '$exeDir/scripts/floating_nav_pill.py';
+    final scriptPath = File(cand1).existsSync() ? cand1 : cand2;
+    if (!File(scriptPath).existsSync()) {
+      CastidoLogger.warn('Floating pill script not found: $cand1 | $cand2');
+      return;
+    }
     final statePath = resolveCastidoPath('nav_pill_state.json');
     final snapDir = resolveCastidoPath('recent_snaps');
     try { Directory(snapDir).createSync(recursive: true); } catch (_) {}
     try {
-      final proc = await Process.start('python3', [scriptPath, statePath, '$pid', snapDir]);
+      final proc = await Process.start('python3', ['-u', scriptPath, statePath, '$pid', snapDir]);
       _floatingNavProc = proc;
       CastidoIsolationManager.navPillPid = proc.pid;
+      proc.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((errLine) {
+        if (errLine.trim().isNotEmpty) {
+          CastidoLogger.warn('Floating pill stderr: $errLine');
+        }
+      });
       proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((raw) async {
         final cmd = raw.trim().toLowerCase();
         if (!mounted || cmd.isEmpty) return;
@@ -359,6 +376,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           return;
         }
         if (cmd == 'ready') {
+          CastidoLogger.info('Unified floating pill active (pid=${proc.pid})');
           if (!_floatingPillActive) {
             setState(() => _floatingPillActive = true);
           }
@@ -1043,6 +1061,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     WidgetsBinding.instance.removeObserver(this);
     try { _floatingNavProc?.kill(); } catch (_) {}
     _floatingNavProc = null;
+    _recentScrollCtrl.dispose();
     _fastPointer.dispose();
     _audioEngine.dispose();
     _devServer.stop();
@@ -1876,9 +1895,23 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     if (mounted) {
       setState(() {
         _recentWindows = wins;
+        _recentSelectedIndex = 0;
         _showRecentWindows = !_showRecentWindows;
       });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_recentScrollCtrl.hasClients) _recentScrollCtrl.jumpTo(0);
+      });
     }
+  }
+
+  void _scrollRecentCardIntoView(int idx) {
+    if (!_recentScrollCtrl.hasClients) return;
+    final target = (idx * 263.0 - 120.0).clamp(0.0, _recentScrollCtrl.position.maxScrollExtent);
+    _recentScrollCtrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   String _colorHex(Color c) => '#${(c.value & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
@@ -3080,6 +3113,64 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               return;
             }
 
+            if (_showRecentWindows) {
+              final key = event.logicalKey;
+              if (event is KeyDownEvent && (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.backspace)) {
+                setState(() => _showRecentWindows = false);
+                return;
+              }
+              if (_recentWindows.isEmpty) return;
+              if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.tab) {
+                setState(() => _recentSelectedIndex = (_recentSelectedIndex + 1) % _recentWindows.length);
+                _scrollRecentCardIntoView(_recentSelectedIndex);
+                return;
+              }
+              if (key == LogicalKeyboardKey.arrowLeft) {
+                setState(() => _recentSelectedIndex = (_recentSelectedIndex - 1 + _recentWindows.length) % _recentWindows.length);
+                _scrollRecentCardIntoView(_recentSelectedIndex);
+                return;
+              }
+              if (event is KeyDownEvent && (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter)) {
+                final w = _recentWindows[_recentSelectedIndex.clamp(0, _recentWindows.length - 1)];
+                final id = w['id'] ?? '';
+                final title = w['title'] ?? '';
+                final fromGuest = _isRecentGuestPointer();
+                setState(() => _showRecentWindows = false);
+                if (fromGuest && CastidoIsolationManager.isWindowTitleBlockedForGuest(title)) {
+                  _triggerPermissionDenied('Restricted Window in Guest Mode');
+                  return;
+                }
+                if (id.isNotEmpty) {
+                  Process.run('wmctrl', ['-i', '-a', id]);
+                }
+                return;
+              }
+              if (event is KeyDownEvent && key == LogicalKeyboardKey.delete) {
+                final w = _recentWindows[_recentSelectedIndex.clamp(0, _recentWindows.length - 1)];
+                final id = w['id'] ?? '';
+                final title = w['title'] ?? '';
+                final fromGuest = _isRecentGuestPointer();
+                if (fromGuest) {
+                  final ok = _guestManager.config.allowedApps.any((a) => title.toLowerCase().contains(a.toLowerCase()));
+                  if (!ok) {
+                    _triggerPermissionDenied('Cannot close protected window in Guest Mode');
+                    return;
+                  }
+                }
+                if (id.isNotEmpty) {
+                  Process.run('wmctrl', ['-i', '-c', id]);
+                  setState(() {
+                    _recentWindows.removeWhere((x) => (x['id'] ?? '') == id);
+                    if (_recentSelectedIndex >= _recentWindows.length && _recentWindows.isNotEmpty) {
+                      _recentSelectedIndex = _recentWindows.length - 1;
+                    }
+                  });
+                }
+                return;
+              }
+              return;
+            }
+
             final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
             if (focusedWidget is EditableText) {
               if (event.logicalKey == LogicalKeyboardKey.escape) {
@@ -3327,7 +3418,7 @@ _requestOpenConsole(tab: 'guest');
 
               // Protected AS-INVENTIONS Vault HUD (Unified Rendered Pixel + WCAG Contrast)
               _buildProtectedLogoHud(size),
-              if (_navBarEnabled && !_floatingPillActive && !_showDebugConsole && !_showBootSplash) _buildAutoHideNavPill(size),
+              if (_navBarEnabled && !_floatingPillActive && !_showDebugConsole && !_showBootSplash && !_showRecentWindows) _buildAutoHideNavPill(size),
               if (_showRecentWindows && !_showDebugConsole) _buildRecentWindowsOverlay(),
               if (_showVolumeOsd) _buildVolumeOsd(),
               if (_permissionDeniedMsg != null) _buildPermissionDeniedOsd(),
@@ -3626,9 +3717,11 @@ _requestOpenConsole(tab: 'guest');
         break;
     }
 
-    final double effectiveOpacity = (_showRecentWindows || _navBarVisible)
-        ? math.max(_navBarProximity, _navBarVisible ? 1.0 : 0.08)
-        : _navBarProximity;
+    final double effectiveOpacity = _navBarTempHidden
+        ? 0.0
+        : ((_showRecentWindows || _navBarVisible)
+            ? math.max(_navBarProximity, _navBarVisible ? 1.0 : 0.0)
+            : _navBarProximity);
 
     return Positioned.fill(
       child: Listener(
@@ -3637,9 +3730,15 @@ _requestOpenConsole(tab: 'guest');
           final dx = ev.position.dx - anchorCenter.dx;
           final dy = ev.position.dy - anchorCenter.dy;
           final dist = math.sqrt(dx * dx + dy * dy);
+          if (_navBarTempHidden) {
+            if (dist > 260) {
+              setState(() => _navBarTempHidden = false);
+            }
+            return;
+          }
           final double nextProx = dist <= 105
               ? 1.0
-              : (dist >= 300 ? 0.07 : (0.07 + 0.93 * (1.0 - (dist - 105) / 195.0)));
+              : (dist >= 260 ? 0.0 : (1.0 - (dist - 105) / 155.0));
           if ((nextProx - _navBarProximity).abs() > 0.04) {
             setState(() => _navBarProximity = nextProx);
           }
@@ -3693,6 +3792,13 @@ _requestOpenConsole(tab: 'guest');
                             _requestOpenConsole(tab: 'guest');
                           },
                           tint: const Color(0xFF38EF7D),
+                        ),
+                        Container(width: 1, height: 18, color: Colors.white12, margin: const EdgeInsets.symmetric(horizontal: 4)),
+                        navBtn(
+                          Icons.close_rounded,
+                          'Hide until mouse moves away',
+                          () => setState(() => _navBarTempHidden = true),
+                          tint: Colors.white54,
                         ),
                       ],
                     ),
@@ -3804,7 +3910,7 @@ _requestOpenConsole(tab: 'guest');
             child: GestureDetector(
               onTap: () {},
               child: SizedBox(
-                width: 920,
+                width: double.infinity,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -3874,13 +3980,28 @@ _requestOpenConsole(tab: 'guest');
                       )
                     else
                       SizedBox(
-                        height: 300,
-                        child: ListView.separated(
-                          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 6),
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _recentWindows.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 18),
-                          itemBuilder: (_, idx) {
+                        height: 312,
+                        child: Row(
+                          children: [
+                            if (_recentWindows.length > 3)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 10),
+                                child: IconButton(
+                                  icon: const Icon(Icons.chevron_left_rounded, color: Colors.white70, size: 34),
+                                  onPressed: () {
+                                    setState(() => _recentSelectedIndex = (_recentSelectedIndex - 1 + _recentWindows.length) % _recentWindows.length);
+                                    _scrollRecentCardIntoView(_recentSelectedIndex);
+                                  },
+                                ),
+                              ),
+                            Expanded(
+                              child: ListView.separated(
+                                controller: _recentScrollCtrl,
+                                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 8),
+                                scrollDirection: Axis.horizontal,
+                                itemCount: _recentWindows.length,
+                                separatorBuilder: (_, __) => const SizedBox(width: 18),
+                                itemBuilder: (_, idx) {
                             final w = _recentWindows[idx];
                             final id = w['id'] ?? '';
                             final wmClass = w['class'] ?? '';
@@ -3906,6 +4027,7 @@ _requestOpenConsole(tab: 'guest');
                               return Icon(cardIcon, color: cardColor, size: sz);
                             }
 
+                            final bool isCardSelected = idx == _recentSelectedIndex.clamp(0, _recentWindows.length - 1);
                             return InkWell(
                               borderRadius: BorderRadius.circular(24),
                               onTap: () async {
@@ -3919,7 +4041,8 @@ _requestOpenConsole(tab: 'guest');
                                   await Process.run('wmctrl', ['-i', '-a', id]);
                                 }
                               },
-                              child: Container(
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
                                 width: 245,
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(24),
@@ -3927,13 +4050,20 @@ _requestOpenConsole(tab: 'guest');
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                     colors: [
-                                      cardColor.withOpacity(0.24),
+                                      cardColor.withOpacity(isCardSelected ? 0.34 : 0.20),
                                       const Color(0xFF0A1224),
                                     ],
                                   ),
-                                  border: Border.all(color: cardColor.withOpacity(0.65), width: 1.4),
+                                  border: Border.all(
+                                    color: isCardSelected ? Colors.white : cardColor.withOpacity(0.55),
+                                    width: isCardSelected ? 2.4 : 1.3,
+                                  ),
                                   boxShadow: [
-                                    BoxShadow(color: cardColor.withOpacity(0.22), blurRadius: 20, offset: const Offset(0, 8)),
+                                    BoxShadow(
+                                      color: cardColor.withOpacity(isCardSelected ? 0.45 : 0.16),
+                                      blurRadius: isCardSelected ? 26 : 16,
+                                      offset: const Offset(0, 8),
+                                    ),
                                   ],
                                 ),
                                 child: Column(
@@ -4102,6 +4232,20 @@ _requestOpenConsole(tab: 'guest');
                               ),
                             );
                           },
+                        ),
+                            ),
+                            if (_recentWindows.length > 3)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 10),
+                                child: IconButton(
+                                  icon: const Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 34),
+                                  onPressed: () {
+                                    setState(() => _recentSelectedIndex = (_recentSelectedIndex + 1) % _recentWindows.length);
+                                    _scrollRecentCardIntoView(_recentSelectedIndex);
+                                  },
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     const SizedBox(height: 18),

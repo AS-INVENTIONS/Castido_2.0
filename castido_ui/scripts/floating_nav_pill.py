@@ -478,7 +478,10 @@ class CastidoCairoPill(Gtk.Window):
             target = os.path.join(self.snap_dir, f'snap_{xid}.png')
             tmp = target + '.tmp'
             scaled.savev(tmp, 'png', [], [])
-            os.replace(tmp, target)
+            if os.path.exists(tmp) and os.path.getsize(tmp) > 2048:
+                os.replace(tmp, target)
+            elif os.path.exists(tmp):
+                os.remove(tmp)
             self.last_snap_cleanup += 1
             if self.last_snap_cleanup >= 10:
                 self.last_snap_cleanup = 0
