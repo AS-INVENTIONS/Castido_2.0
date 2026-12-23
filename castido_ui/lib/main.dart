@@ -1787,11 +1787,32 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       _focusNode.requestFocus();
       return;
     }
-    final winInfo = await CastidoIsolationManager.classifyActiveX11WindowWithId();
-    if (winInfo['status'] == 'media' && winInfo['winId'] != null) {
-      await Process.run('xdotool', ['key', '--window', winInfo['winId']!, 'Escape']);
-    } else if (!asGuest && winInfo['status'] != 'castido') {
-      await Process.run('xdotool', ['key', 'Escape']);
+    final winInfo = await CastidoIsolationManager.classifyActiveX11WindowWithId(
+      allowedApps: asGuest ? _guestManager.config.allowedApps : null,
+    );
+    final status = winInfo['status'] ?? 'blocked';
+    final winId = winInfo['winId'];
+    if (status == 'castido') return;
+    if (asGuest && status == 'blocked') {
+      _triggerPermissionDenied('Protected Window in Guest Mode');
+      return;
+    }
+    if (winId != null && winId.isNotEmpty) {
+      String meta = '';
+      try {
+        final xp = await Process.run('xprop', ['-id', winId, 'WM_CLASS']);
+        if (xp.exitCode == 0) meta += ' ${xp.stdout.toString().toLowerCase()}';
+        final nm = await Process.run('xdotool', ['getwindowname', winId]);
+        if (nm.exitCode == 0) meta += ' ${nm.stdout.toString().toLowerCase()}';
+      } catch (_) {}
+      final bool isNavigable = RegExp(r'firefox|chrom|brave|youtube|nemo|thunar|pcmanfm|nautilus|dolphin|files').hasMatch(meta);
+      if (isNavigable) {
+        await Process.run('xdotool', ['key', '--clearmodifiers', 'alt+Left']);
+      } else {
+        await Process.run('xdotool', ['key', '--clearmodifiers', 'Escape']);
+      }
+    } else if (!asGuest) {
+      await Process.run('xdotool', ['key', '--clearmodifiers', 'alt+Left']);
     }
   }
 
@@ -1801,27 +1822,44 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     try {
       final res = await Process.run('bash', [
         '-c',
-        'wmctrl -l 2>/dev/null || xdotool search --onlyvisible --name "." getwindowname %@ 2>/dev/null'
+        'wmctrl -lx 2>/dev/null || wmctrl -l 2>/dev/null'
       ]);
       if (res.exitCode == 0) {
+        const Map<String, List<String>> aliasMap = {
+          'youtube': ['youtube', 'firefox', 'chrom', 'brave'],
+          'browser': ['browser', 'firefox', 'chrom', 'brave'],
+          'files': ['files', 'nemo', 'thunar', 'pcmanfm', 'nautilus', 'dolphin'],
+          'media': ['media', 'vlc', 'mpv', 'kodi'],
+          'terminal': ['terminal', 'gnome-terminal', 'xfce4-terminal', 'xterm', 'konsole', 'alacritty', 'kitty'],
+        };
         for (final line in res.stdout.toString().split('\n')) {
           final t = line.trim();
           if (t.isEmpty) continue;
-          final m = RegExp(r'^(0x[0-9a-fA-F]+)\s+\S+\s+\S+\s+(.+)$').firstMatch(t);
+          final mx = RegExp(r'^(0x[0-9a-fA-F]+)\s+\S+\s+(\S+)\s+\S+\s+(.+)$').firstMatch(t);
+          final m = mx ?? RegExp(r'^(0x[0-9a-fA-F]+)\s+\S+\s+\S+\s+(.+)$').firstMatch(t);
           final winId = m != null ? m.group(1)! : '';
-          final winTitle = m != null ? m.group(2)! : t;
-          final tl = winTitle.toLowerCase();
+          final wmClass = mx != null ? mx.group(2)! : '';
+          final winTitle = mx != null ? mx.group(3)! : (m != null ? m.group(2)! : t);
+          final tl = winTitle.toLowerCase().trim();
+          final cl = wmClass.toLowerCase().trim();
+          final combined = '$cl $tl';
           if (tl.contains('castidonavpill') || tl.contains('floating_nav_pill') || tl.contains('castido 2.0')) continue;
+          if (cl.contains('nemo-desktop') || cl.contains('xfdesktop') || cl.contains('pcmanfm-desktop') || tl == 'desktop') continue;
           if (fromGuest) {
-            if (CastidoIsolationManager.isWindowTitleBlockedForGuest(winTitle)) continue;
-            final isAllowed = _guestManager.config.allowedApps.any((a) => tl.contains(a.toLowerCase()));
+            if (CastidoIsolationManager.isWindowTitleBlockedForGuest(combined)) continue;
+            final isAllowed = _guestManager.config.allowedApps.any((a) {
+              final al = a.trim().toLowerCase();
+              if (combined.contains(al)) return true;
+              final list = aliasMap[al];
+              return list != null && list.any((tok) => combined.contains(tok));
+            });
             if (!isAllowed) continue;
           }
           final snap = _snapshotFileForWinId(winId);
           if (snap != null) {
             try { await FileImage(snap).evict(); } catch (_) {}
           }
-          wins.add({'id': winId, 'title': winTitle});
+          wins.add({'id': winId, 'class': wmClass, 'title': winTitle});
         }
       }
     } catch (_) {}
@@ -2170,11 +2208,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
 
     if (kind == 'scroll') {
       final btn = (data['dir'] ?? 'down').toString().toLowerCase() == 'up' ? '4' : '5';
-      if (winClass == 'media' && targetWinId != null) {
-        await Process.run('xdotool', ['click', '--window', targetWinId, '--repeat', '5', btn]);
-      } else {
-        await Process.run('xdotool', ['click', '--repeat', '5', btn]);
-      }
+      await Process.run('xdotool', ['click', '--clearmodifiers', '--repeat', '3', btn]);
       return true;
     } else if (kind == 'click') {
       final btn = ((data['button'] as num?)?.toInt() ?? 1) == 3 ? 3 : 1;
@@ -3664,22 +3698,31 @@ _requestOpenConsole(tab: 'guest');
 
   Widget _buildRecentWindowsOverlay() {
     _syncFloatingNavPillState();
-    Map<String, dynamic> styleForWindow(String title) {
-      final t = title.toLowerCase();
+    Map<String, dynamic> styleForWindow(String title, String wmClass) {
+      final t = '$wmClass $title'.toLowerCase();
       if (t.contains('youtube')) {
         return {'icon': Icons.play_circle_fill_rounded, 'color': const Color(0xFFFF3D57), 'label': 'YouTube'};
       }
-      if (t.contains('chrome') || t.contains('chromium') || t.contains('firefox') || t.contains('brave')) {
+      if (t.contains('firefox')) {
+        return {'icon': Icons.local_fire_department_rounded, 'color': const Color(0xFFFF7A30), 'label': 'Firefox'};
+      }
+      if (t.contains('chrome') || t.contains('chromium') || t.contains('brave')) {
         return {'icon': Icons.public_rounded, 'color': const Color(0xFF38BDF8), 'label': 'Browser'};
       }
-      if (t.contains('thunar') || t.contains('pcmanfm') || t.contains('nautilus') || t.contains('nemo') || t.contains('dolphin') || t.contains('files')) {
+      if (t.contains('nemo') || t.contains('thunar') || t.contains('pcmanfm') || t.contains('nautilus') || t.contains('dolphin') || t.contains('files')) {
         return {'icon': Icons.folder_rounded, 'color': const Color(0xFF38EF7D), 'label': 'Files'};
       }
       if (t.contains('vlc') || t.contains('mpv') || t.contains('kodi') || t.contains('media')) {
         return {'icon': Icons.movie_rounded, 'color': const Color(0xFFB388FF), 'label': 'Media'};
       }
-      if (t.contains('terminal') || t.contains('xterm') || t.contains('konsole') || t.contains('alacritty')) {
+      if (t.contains('gnome-terminal') || t.contains('xfce4-terminal') || t.contains('terminal') || t.contains('xterm') || t.contains('konsole') || t.contains('alacritty') || t.contains('kitty')) {
         return {'icon': Icons.terminal_rounded, 'color': const Color(0xFF00F5D4), 'label': 'Terminal'};
+      }
+      if (t.contains('screenshot')) {
+        return {'icon': Icons.camera_alt_rounded, 'color': const Color(0xFFFFC107), 'label': 'Screenshot'};
+      }
+      if (t.contains('code') || t.contains('vscode')) {
+        return {'icon': Icons.code_rounded, 'color': const Color(0xFF3B82F6), 'label': 'Editor'};
       }
       return {'icon': Icons.window_rounded, 'color': _accentColor, 'label': 'App'};
     }
@@ -3782,8 +3825,9 @@ _requestOpenConsole(tab: 'guest');
                           itemBuilder: (_, idx) {
                             final w = _recentWindows[idx];
                             final id = w['id'] ?? '';
+                            final wmClass = w['class'] ?? '';
                             final title = w['title'] ?? 'Window';
-                            final st = styleForWindow(title);
+                            final st = styleForWindow(title, wmClass);
                             final Color cardColor = st['color'] as Color;
                             final IconData cardIcon = st['icon'] as IconData;
                             final String cardLabel = st['label'] as String;
