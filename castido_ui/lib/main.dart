@@ -824,7 +824,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       }
       final kind = action.substring('guest_key_'.length);
       final val = (cmd ?? '').toString();
-      CastidoIsolationManager.classifyActiveX11WindowWithId().then((winInfo) {
+      CastidoIsolationManager.classifyActiveX11WindowWithId(allowedApps: _guestManager.config.allowedApps).then((winInfo) {
         if (!mounted) return;
         final winClass = winInfo['status'] ?? 'blocked';
         final targetWinId = winInfo['winId'];
@@ -861,14 +861,21 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           });
           return;
         }
-        // winClass == 'media': send sanitized keystrokes strictly to the verified media window!
-        if (kind == 'send' && val.isNotEmpty && targetWinId != null) {
-          final safe = val.replaceAll(RegExp(r"[^a-zA-Z0-9 .,\-_@?!]"), '');
+        // winClass == 'media': forward live keystrokes directly to the permitted app's active focused element!
+        if (kind == 'text' && val.isNotEmpty) {
+          final safe = val.replaceAll(RegExp(r"[\x00-\x1F\x7F]"), '');
           if (safe.isNotEmpty) {
-            Process.start('xdotool', ['type', '--window', targetWinId, '--clearmodifiers', '--', safe]);
+            Process.start('xdotool', ['type', '--clearmodifiers', '--', safe]);
           }
-        } else if (kind == 'enter' && targetWinId != null) {
-          Process.start('xdotool', ['key', '--window', targetWinId, 'Return']);
+        } else if (kind == 'backspace') {
+          Process.start('xdotool', ['key', '--clearmodifiers', 'BackSpace']);
+        } else if (kind == 'enter') {
+          Process.start('xdotool', ['key', '--clearmodifiers', 'Return']);
+        } else if (kind == 'send' && val.isNotEmpty) {
+          final safe = val.replaceAll(RegExp(r"[\x00-\x1F\x7F]"), '');
+          if (safe.isNotEmpty) {
+            Process.start('xdotool', ['type', '--clearmodifiers', '--', safe]);
+          }
         }
       });
       return;
@@ -2045,7 +2052,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
 
     // Check BOTH focused active window AND the exact X11 window under the cursor!
-    final winInfo = await CastidoIsolationManager.classifyPointerTargetX11Window();
+    final winInfo = await CastidoIsolationManager.classifyPointerTargetX11Window(allowedApps: _guestManager.config.allowedApps);
     final winClass = winInfo['status'] ?? 'blocked';
     final targetWinId = winInfo['winId'];
 
@@ -2074,9 +2081,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           return false;
         }
         await Process.run('xdotool', ['click', if (dbl) ...['--repeat', '2'], '$btn']);
-      } else if (winClass == 'media' && targetWinId != null) {
-        // TOCTOU Race Condition Neutralized: Direct Window ID targeting!
-        await Process.run('xdotool', ['click', '--window', targetWinId, if (dbl) ...['--repeat', '2'], '$btn']);
+      } else if (winClass == 'media') {
+        // Hardware-level XTest click directly under cursor for full GTK/Qt file & tab interaction
+        await Process.run('xdotool', ['click', if (dbl) ...['--repeat', '2'], '$btn']);
       } else {
         await Process.run('xdotool', ['click', if (dbl) ...['--repeat', '2'], '$btn']);
       }

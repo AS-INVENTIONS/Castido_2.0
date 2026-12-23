@@ -349,15 +349,20 @@
     </div>
   </div>
 
-  <div id="kbPane" class="hidden">
-    <input id="kbInput" placeholder="Type text to search or send to app..." oninput="gKey('text', this.value)">
-    <div class="row" style="margin-bottom:6px;">
-      <button class="act" onclick="kbBackspace()">⌫ Back</button>
-      <button class="act" onclick="gKey('enter', '')">↵ Enter</button>
-      <button class="act" onclick="kbSendExternal()">Send</button>
-      <button class="act" onclick="kbClear()">✕ Clear</button>
+  <div id="kbPane" class="hidden" style="text-align:center; padding:12px 6px;">
+    <input id="nativeKbProxy" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+      style="opacity:0.01; height:1px; width:1px; position:absolute; pointer-events:none;" />
+    <div style="font-size:12px; font-weight:800; color:#7dd3fc; margin-bottom:6px; letter-spacing:0.8px;">
+      📱 NATIVE MOBILE KEYBOARD
     </div>
-    <div id="softKbd" class="kbd-grid"></div>
+    <div style="font-size:11px; color:#94a3b8; margin-bottom:12px;">
+      Types directly into TV Search, YouTube & Apps
+    </div>
+    <div class="row" style="justify-content:center; gap:8px;">
+      <button class="act" style="flex:1; font-weight:bold; background:#00a3ff24; color:#7dd3fc;" onclick="focusNativeKb()">⌨ Open Keys</button>
+      <button class="act" style="flex:1;" onclick="gKey('backspace','')">⌫ Backspace</button>
+      <button class="act" style="flex:1;" onclick="gKey('enter','')">↵ Enter</button>
+    </div>
   </div>
 </div>
 

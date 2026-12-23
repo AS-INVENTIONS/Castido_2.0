@@ -128,7 +128,7 @@ class CastidoIsolationManager {
     return false;
   }
 
-  static Future<String> _classifyWindowId(String winId) async {
+  static Future<String> _classifyWindowId(String winId, {List<String>? allowedApps}) async {
     int? winPid;
     String comm = '';
     try {
@@ -163,25 +163,55 @@ class CastidoIsolationManager {
 
     final combined = '$comm $wmClass $name';
 
-    // Strictly block only genuine root/system privilege windows
+    // 1. Strictly block genuine root/system privilege escalation windows permanently
     for (final bad in _blockedWindowTokens) {
       if (combined.contains(bad)) {
         return 'blocked';
       }
     }
 
-    // All normal desktop apps (Files, Browsers, Media, Tools) and desktop zones are interactive
+    // 2. Strict Dynamic RBAC: If allowedApps list is specified, ANY unpermitted app is strictly BLOCKED!
+    if (allowedApps != null && allowedApps.isNotEmpty) {
+      final Map<String, List<String>> appAliases = {
+        'youtube': ['youtube', 'chromium', 'firefox', 'chrome'],
+        'browser': ['browser', 'chromium', 'firefox', 'chrome', 'brave'],
+        'files': ['files', 'thunar', 'pcmanfm', 'nautilus', 'nemo', 'dolphin'],
+        'media': ['media', 'vlc', 'mpv', 'kodi'],
+        'terminal': ['terminal', 'xterm', 'konsole', 'alacritty', 'kitty'],
+      };
+
+      bool isPermitted = false;
+      for (final app in allowedApps) {
+        final clean = app.trim().toLowerCase();
+        if (combined.contains(clean)) {
+          isPermitted = true;
+          break;
+        }
+        final aliases = appAliases[clean];
+        if (aliases != null) {
+          for (final al in aliases) {
+            if (combined.contains(al)) {
+              isPermitted = true;
+              break;
+            }
+          }
+        }
+        if (isPermitted) break;
+      }
+      return isPermitted ? 'media' : 'blocked';
+    }
+
     return 'media';
   }
 
   /// Classifies the active X11 window with target Window ID to eliminate TOCTOU race conditions.
-  static Future<Map<String, String?>> classifyActiveX11WindowWithId() async {
+  static Future<Map<String, String?>> classifyActiveX11WindowWithId({List<String>? allowedApps}) async {
     try {
       final idRes = await Process.run('xdotool', ['getactivewindow']);
       if (idRes.exitCode != 0) return {'status': 'blocked', 'winId': null};
       final winId = idRes.stdout.toString().trim();
       if (winId.isEmpty) return {'status': 'blocked', 'winId': null};
-      final status = await _classifyWindowId(winId);
+      final status = await _classifyWindowId(winId, allowedApps: allowedApps);
       return {'status': status, 'winId': winId};
     } catch (_) {
       return {'status': 'blocked', 'winId': null};
@@ -189,9 +219,9 @@ class CastidoIsolationManager {
   }
 
   /// Classifies BOTH active focus window AND exact X11 window physically under mouse cursor.
-  static Future<Map<String, String?>> classifyPointerTargetX11Window() async {
+  static Future<Map<String, String?>> classifyPointerTargetX11Window({List<String>? allowedApps}) async {
     try {
-      final activeInfo = await classifyActiveX11WindowWithId();
+      final activeInfo = await classifyActiveX11WindowWithId(allowedApps: allowedApps);
       final locRes = await Process.run('xdotool', ['getmouselocation', '--shell']);
       if (locRes.exitCode == 0) {
         final m = RegExp(r'^WINDOW=(\d+)', multiLine: true).firstMatch(locRes.stdout.toString());
@@ -200,14 +230,10 @@ class CastidoIsolationManager {
           if (ptrWinId == activeInfo['winId']) {
             return activeInfo;
           }
-          // Only trust cursor target when it resolves to an actual process PID
           final ptrPidRes = await Process.run('xdotool', ['getwindowpid', ptrWinId]);
           final ptrPid = ptrPidRes.exitCode == 0 ? int.tryParse(ptrPidRes.stdout.toString().trim()) : null;
           if (ptrPid != null && ptrPid > 0) {
-            final ptrStatus = await _classifyWindowId(ptrWinId);
-            if (ptrStatus == 'blocked') {
-              return {'status': 'blocked', 'winId': ptrWinId};
-            }
+            final ptrStatus = await _classifyWindowId(ptrWinId, allowedApps: allowedApps);
             return {'status': ptrStatus, 'winId': ptrWinId};
           }
         }
