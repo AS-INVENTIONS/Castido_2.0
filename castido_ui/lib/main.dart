@@ -290,6 +290,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       },
       onGuestMouse: _handleGuestMouseInput,
       onGuestMouseFastMove: (dx, dy) {
+        _lastGuestPointerAt = DateTime.now();
         if (!(_showDebugConsole && !_consoleIsGuestMode) && !_showGuestQrPopup && !_showPairingQrPopup) {
           _fastPointer.moveRelative(dx, dy);
         }
@@ -781,6 +782,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
 
     if (action != null && action.startsWith('guest_dpad_')) {
+      _lastGuestPointerAt = DateTime.now();
       final dir = action.substring('guest_dpad_'.length);
       if (dir == 'up' || dir == 'left') {
         _rotate(-1);
@@ -815,45 +817,54 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       _requestOpenConsole(tab: targetTab, asGuest: asGuest || _isRecentGuestPointer());
       return;
     } else if (action != null && action.startsWith('guest_key_')) {
+      _lastGuestPointerAt = DateTime.now();
       if (!_guestManager.config.enabled || !_guestManager.config.allowKeyboard || (_showDebugConsole && !_consoleIsGuestMode) || _showGuestQrPopup || _showPairingQrPopup) {
         CastidoLogger.warn('Guest Input Shield: blocked key injection while console/popup open or guest disabled');
         return;
       }
       final kind = action.substring('guest_key_'.length);
       final val = (cmd ?? '').toString();
-      if (_engineMode == 'eval') {
-        setState(() {
-          if (kind == 'text') {
-            _evalSearchQuery = val;
-          } else if (kind == 'backspace') {
-            if (_evalSearchQuery.isNotEmpty) {
-              _evalSearchQuery = _evalSearchQuery.substring(0, _evalSearchQuery.length - 1);
-            }
-          } else if (kind == 'clear') {
-            _evalSearchQuery = '';
-          }
-        });
-      }
-      if (kind == 'send' && val.isNotEmpty) {
-        final safe = val.replaceAll(RegExp(r"[^a-zA-Z0-9 .,\-_@?!]"), '');
-        if (safe.isNotEmpty) {
-          CastidoIsolationManager.isActiveX11WindowSafeForGuestInput().then((isSafeWin) {
-            if (isSafeWin) {
-              Process.start('xdotool', ['type', '--clearmodifiers', '--', safe]);
-            } else {
-              _triggerPermissionDenied('Guest Typing Blocked on Admin Terminal / Window');
-            }
-          });
+      CastidoIsolationManager.classifyActiveX11WindowWithId().then((winInfo) {
+        if (!mounted) return;
+        final winClass = winInfo['status'] ?? 'blocked';
+        final targetWinId = winInfo['winId'];
+        if (winClass == 'blocked') {
+          _triggerPermissionDenied('Guest Typing Blocked on Admin Terminal / Window');
+          return;
         }
-      } else if (kind == 'enter' && _engineMode == 'canvas' && _apps.isNotEmpty) {
-        _launchApp(_apps[_selectedIndex], asGuest: true);
-      } else if (kind == 'enter') {
-        CastidoIsolationManager.isActiveX11WindowSafeForGuestInput().then((isSafeWin) {
-          if (isSafeWin) {
-            Process.start('xdotool', ['key', 'Return']);
+        if (winClass == 'castido') {
+          if (_engineMode == 'eval' && !_showDebugConsole) {
+            if (kind == 'enter') {
+              _launchEvalSelected(asGuest: true);
+              return;
+            }
+            setState(() {
+              if (kind == 'text') {
+                _evalSearchQuery = val;
+                _evalSelectedIndex = 0;
+              } else if (kind == 'backspace') {
+                if (_evalSearchQuery.isNotEmpty) {
+                  _evalSearchQuery = _evalSearchQuery.substring(0, _evalSearchQuery.length - 1);
+                }
+              } else if (kind == 'clear') {
+                _evalSearchQuery = '';
+              }
+            });
+          } else if (kind == 'enter' && _engineMode == 'canvas' && !_showDebugConsole && _apps.isNotEmpty) {
+            _launchApp(_apps[_selectedIndex], asGuest: true);
           }
-        });
-      }
+          return;
+        }
+        // winClass == 'media': send sanitized keystrokes strictly to the verified media window!
+        if (kind == 'send' && val.isNotEmpty && targetWinId != null) {
+          final safe = val.replaceAll(RegExp(r"[^a-zA-Z0-9 .,\-_@?!]"), '');
+          if (safe.isNotEmpty) {
+            Process.start('xdotool', ['type', '--window', targetWinId, '--clearmodifiers', '--', safe]);
+          }
+        } else if (kind == 'enter' && targetWinId != null) {
+          Process.start('xdotool', ['key', '--window', targetWinId, 'Return']);
+        }
+      });
       return;
     } else if (action == 'focus_search') {
       setState(() {
@@ -1605,7 +1616,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
   }
 
-  Future<void> _openRecentSwitcher() async {
+  Future<void> _openRecentSwitcher({bool asGuest = false}) async {
+    final bool fromGuest = asGuest || _isRecentGuestPointer();
     final List<Map<String, String>> wins = [];
     try {
       final res = await Process.run('bash', [
@@ -1617,11 +1629,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           final t = line.trim();
           if (t.isEmpty) continue;
           final m = RegExp(r'^(0x[0-9a-fA-F]+)\s+\S+\s+\S+\s+(.+)$').firstMatch(t);
-          if (m != null) {
-            wins.add({'id': m.group(1)!, 'title': m.group(2)!});
-          } else {
-            wins.add({'id': '', 'title': t});
+          final winId = m != null ? m.group(1)! : '';
+          final winTitle = m != null ? m.group(2)! : t;
+          if (fromGuest && CastidoIsolationManager.isWindowTitleBlockedForGuest(winTitle)) {
+            continue;
           }
+          wins.add({'id': winId, 'title': winTitle});
         }
       }
     } catch (_) {}
@@ -1938,6 +1951,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
   }
 
   Future<bool> _handleGuestMouseInput(Map<String, dynamic> data) async {
+    _lastGuestPointerAt = DateTime.now();
     final kind = (data['kind'] ?? '').toString().toLowerCase();
     if ((_showDebugConsole && !_consoleIsGuestMode) || _showGuestQrPopup || _showPairingQrPopup) {
       if (kind == 'click') {
@@ -1953,7 +1967,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       return true;
     }
 
-    final winInfo = await CastidoIsolationManager.classifyActiveX11WindowWithId();
+    // Check BOTH focused active window AND the exact X11 window under the cursor!
+    final winInfo = await CastidoIsolationManager.classifyPointerTargetX11Window();
     final winClass = winInfo['status'] ?? 'blocked';
     final targetWinId = winInfo['winId'];
 
@@ -3367,14 +3382,22 @@ _requestOpenConsole(tab: 'guest');
                     children: [
                       navBtn(Icons.arrow_back_rounded, 'Back', () => _handleOsBackAction(asGuest: _isRecentGuestPointer())),
                       navBtn(Icons.home_rounded, 'Castido Home', _bringCastidoHome, tint: _accentColor),
-                      navBtn(Icons.layers_rounded, 'Recent Apps', _openRecentSwitcher),
+                      navBtn(Icons.layers_rounded, 'Recent Apps', () => _openRecentSwitcher(asGuest: _isRecentGuestPointer())),
                       Container(width: 1, height: 18, color: Colors.white12, margin: const EdgeInsets.symmetric(horizontal: 4)),
                       navBtn(
                         Icons.qr_code_2_rounded,
-                        'Admin Console / QR (Admin Only)',
+                        'Guest QR / Console',
                         () {
                           if (_isRecentGuestPointer()) {
-                            _triggerPermissionDenied('Admin Console & QR Locked for Guest Touchpad');
+                            if (!_guestManager.config.enabled) {
+                              _triggerPermissionDenied('Guest Mode is Disabled');
+                              return;
+                            }
+                            setState(() {
+                              _showRecentWindows = false;
+                              _showDebugConsole = false;
+                              _showGuestQrPopup = true;
+                            });
                             return;
                           }
                           _requestOpenConsole(tab: 'guest');
@@ -3447,7 +3470,12 @@ _requestOpenConsole(tab: 'guest');
                             leading: Icon(Icons.window_rounded, color: _accentColor, size: 18),
                             title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
                             onTap: () async {
+                              final fromGuest = _isRecentGuestPointer();
                               setState(() => _showRecentWindows = false);
+                              if (fromGuest && CastidoIsolationManager.isWindowTitleBlockedForGuest(title)) {
+                                _triggerPermissionDenied('Restricted Window in Guest Mode');
+                                return;
+                              }
                               if (id.isNotEmpty) {
                                 await Process.run('wmctrl', ['-i', '-a', id]);
                               }

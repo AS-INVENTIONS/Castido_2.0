@@ -47,7 +47,10 @@ class CastidoIsolationManager {
     'dolphin',
     'synaptic',
     'gparted',
-    'castido',
+    'lxpolkit',
+    'polkit',
+    'zenity',
+    'nm-connection-editor',
   ];
 
   static const List<String> _allowedGuestWindowTokens = [
@@ -139,6 +142,41 @@ class CastidoIsolationManager {
     );
   }
 
+  static bool isWindowTitleBlockedForGuest(String rawTitle) {
+    final lower = rawTitle.trim().toLowerCase();
+    if (lower.isEmpty) return false;
+    for (final bad in _blockedWindowTokens) {
+      if (lower.contains(bad)) return true;
+    }
+    return false;
+  }
+
+  static Future<String> _classifyWindowId(String winId) async {
+    final clsRes = await Process.run('xdotool', ['getwindowclassname', winId]);
+    final nameRes = await Process.run('xdotool', ['getwindowname', winId]);
+    final cls = clsRes.stdout.toString().toLowerCase().trim();
+    final name = nameRes.stdout.toString().toLowerCase().trim();
+    final combined = '$cls $name';
+
+    // 1. ALWAYS block Terminal / File Managers / System tools FIRST (blocks ~/Castido2 title spoofing!)
+    for (final bad in _blockedWindowTokens) {
+      if (combined.contains(bad)) {
+        return 'blocked';
+      }
+    }
+    // 2. Match Castido Shell strictly by its X11 WM_CLASS (never by arbitrary folder/tab title)
+    if (cls.contains('castido_ui') || cls.contains('com.asinventions.castido')) {
+      return 'castido';
+    }
+    // 3. Verified guest-safe browser / media windows
+    for (final good in _allowedGuestWindowTokens) {
+      if (combined.contains(good)) {
+        return 'media';
+      }
+    }
+    return 'blocked';
+  }
+
   /// Classifies the active X11 window with target Window ID to eliminate TOCTOU race conditions.
   static Future<Map<String, String?>> classifyActiveX11WindowWithId() async {
     try {
@@ -146,25 +184,34 @@ class CastidoIsolationManager {
       if (idRes.exitCode != 0) return {'status': 'blocked', 'winId': null};
       final winId = idRes.stdout.toString().trim();
       if (winId.isEmpty) return {'status': 'blocked', 'winId': null};
+      final status = await _classifyWindowId(winId);
+      return {'status': status, 'winId': winId};
+    } catch (_) {
+      return {'status': 'blocked', 'winId': null};
+    }
+  }
 
-      final clsRes = await Process.run('xdotool', ['getwindowclassname', winId]);
-      final nameRes = await Process.run('xdotool', ['getwindowname', winId]);
-      final combined = '${clsRes.stdout} ${nameRes.stdout}'.toLowerCase();
-
-      if (combined.contains('castido')) {
-        return {'status': 'castido', 'winId': winId};
+  /// Classifies BOTH active focus window AND exact X11 window physically under mouse cursor.
+  static Future<Map<String, String?>> classifyPointerTargetX11Window() async {
+    try {
+      final activeInfo = await classifyActiveX11WindowWithId();
+      final activeStatus = activeInfo['status'] ?? 'blocked';
+      if (activeStatus == 'blocked') {
+        return {'status': 'blocked', 'winId': activeInfo['winId']};
       }
-      for (final bad in _blockedWindowTokens) {
-        if (combined.contains(bad)) {
-          return {'status': 'blocked', 'winId': winId};
+      final locRes = await Process.run('xdotool', ['getmouselocation', '--shell']);
+      if (locRes.exitCode == 0) {
+        final m = RegExp(r'^WINDOW=(\d+)', multiLine: true).firstMatch(locRes.stdout.toString());
+        if (m != null) {
+          final ptrWinId = m.group(1)!;
+          final ptrStatus = await _classifyWindowId(ptrWinId);
+          if (ptrStatus == 'blocked') {
+            return {'status': 'blocked', 'winId': ptrWinId};
+          }
+          return {'status': ptrStatus, 'winId': ptrWinId};
         }
       }
-      for (final good in _allowedGuestWindowTokens) {
-        if (combined.contains(good)) {
-          return {'status': 'media', 'winId': winId};
-        }
-      }
-      return {'status': 'blocked', 'winId': winId};
+      return activeInfo;
     } catch (_) {
       return {'status': 'blocked', 'winId': null};
     }
@@ -178,32 +225,10 @@ class CastidoIsolationManager {
   /// Ensures Guest remote cannot inject xdotool typing into Admin Terminals,
   /// File Managers, or Castido itself.
   static Future<bool> isActiveX11WindowSafeForGuestInput() async {
-    try {
-      final idRes = await Process.run('xdotool', ['getactivewindow']);
-      if (idRes.exitCode != 0) return false;
-      final winId = idRes.stdout.toString().trim();
-      if (winId.isEmpty) return false;
-
-      final clsRes = await Process.run('xdotool', ['getwindowclassname', winId]);
-      final nameRes = await Process.run('xdotool', ['getwindowname', winId]);
-      final combined = '${clsRes.stdout} ${nameRes.stdout}'.toLowerCase();
-
-      for (final bad in _blockedWindowTokens) {
-        if (combined.contains(bad)) {
-          CastidoLogger.warn('Guest Input Shield BLOCKED typing into protected window: $combined');
-          return false;
-        }
-      }
-      for (final good in _allowedGuestWindowTokens) {
-        if (combined.contains(good)) {
-          return true;
-        }
-      }
-      CastidoLogger.warn('Guest Input Shield blocked unknown window class: $combined');
-      return false;
-    } catch (_) {
-      return false;
-    }
+    final res = await classifyActiveX11WindowWithId();
+    if (res['status'] == 'media') return true;
+    CastidoLogger.warn('Guest Input Shield blocked typing into window status=${res['status']}');
+    return false;
   }
 
   static bool isCommandAllowedForGuest(String cmd) {
