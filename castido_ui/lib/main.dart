@@ -833,46 +833,32 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           return;
         }
         if (winClass == 'castido') {
-          if (_showEvalSearchBar) {
-            setState(() {
-              if (kind == 'text') {
-                _evalSearchCtrl.text = val;
-                _evalSearchQuery = val;
-              } else if (kind == 'backspace') {
-                if (_evalSearchCtrl.text.isNotEmpty) {
-                  _evalSearchCtrl.text = _evalSearchCtrl.text.substring(0, _evalSearchCtrl.text.length - 1);
-                  _evalSearchQuery = _evalSearchCtrl.text;
-                }
-              } else if (kind == 'clear') {
-                _evalSearchCtrl.clear();
-                _evalSearchQuery = '';
-              } else if (kind == 'enter') {
+          setState(() {
+            if (kind == 'text') {
+              _evalSearchCtrl.text = val;
+              _evalSearchQuery = val;
+              if (_engineMode == 'eval') _evalSelectedIndex = 0;
+            } else if (kind == 'backspace') {
+              if (_evalSearchCtrl.text.isNotEmpty) {
+                _evalSearchCtrl.text = _evalSearchCtrl.text.substring(0, _evalSearchCtrl.text.length - 1);
+              }
+              if (_evalSearchQuery.isNotEmpty) {
+                _evalSearchQuery = _evalSearchQuery.substring(0, _evalSearchQuery.length - 1);
+              }
+            } else if (kind == 'clear') {
+              _evalSearchCtrl.clear();
+              _evalSearchQuery = '';
+            } else if (kind == 'enter') {
+              if (_showEvalSearchBar) {
                 _showEvalSearchBar = false;
                 _focusNode.requestFocus();
+              } else if (_engineMode == 'eval' && !_showDebugConsole) {
+                _launchEvalSelected(asGuest: true);
+              } else if (_engineMode == 'canvas' && !_showDebugConsole && _apps.isNotEmpty) {
+                _launchApp(_apps[_selectedIndex], asGuest: true);
               }
-            });
-            return;
-          }
-          if (_engineMode == 'eval' && !_showDebugConsole) {
-            if (kind == 'enter') {
-              _launchEvalSelected(asGuest: true);
-              return;
             }
-            setState(() {
-              if (kind == 'text') {
-                _evalSearchQuery = val;
-                _evalSelectedIndex = 0;
-              } else if (kind == 'backspace') {
-                if (_evalSearchQuery.isNotEmpty) {
-                  _evalSearchQuery = _evalSearchQuery.substring(0, _evalSearchQuery.length - 1);
-                }
-              } else if (kind == 'clear') {
-                _evalSearchQuery = '';
-              }
-            });
-          } else if (kind == 'enter' && _engineMode == 'canvas' && !_showDebugConsole && _apps.isNotEmpty) {
-            _launchApp(_apps[_selectedIndex], asGuest: true);
-          }
+          });
           return;
         }
         // winClass == 'media': send sanitized keystrokes strictly to the verified media window!
@@ -2030,9 +2016,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     if (kind != 'move') {
       _lastGuestPointerAt = DateTime.now();
     }
-    if ((_showDebugConsole && !_consoleIsGuestMode) || (_showGuestQrPopup && !_guestQrReadOnly) || _showPairingQrPopup) {
+    if ((_showGuestQrPopup && !_guestQrReadOnly) || _showPairingQrPopup) {
       if (kind == 'click') {
-        _triggerPermissionDenied('Protected Admin Console / QR Overlay');
+        _triggerPermissionDenied('Protected Pairing QR Overlay');
       }
       return false;
     }

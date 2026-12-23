@@ -341,6 +341,10 @@ class CastidoDevServer {
               final dy = int.tryParse(parts[1]) ?? 0;
               if (dx != 0 || dy != 0) onGuestMouseFastMove(dx, dy);
             }
+          } else if (s.startsWith('s:')) {
+            final dir = s.substring(2).trim();
+            final btn = dir == 'up' ? '4' : '5';
+            Process.run('xdotool', ['click', btn]);
           }
         });
       } catch (_) {}

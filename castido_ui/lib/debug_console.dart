@@ -984,35 +984,36 @@ class _CastidoDebugConsoleState extends State<CastidoDebugConsole> {
                 style: TextStyle(color: Colors.white60, fontSize: 11),
               ),
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: widget.homeAppNames.where((n) => !const {'settings', 'apps', 'add'}.contains(n.toLowerCase())).map((name) {
-                  final isAllowed = widget.guestManager.isAppAllowed(name);
-                  return FilterChip(
-                    label: Text(name),
-                    selected: isAllowed,
-                    selectedColor: widget.accentColor,
-                    backgroundColor: const Color(0xFF090F1D),
-                    labelStyle: TextStyle(
-                      color: isAllowed ? Colors.black : Colors.white70,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                    onSelected: (val) async {
-                      final list = List<String>.from(widget.guestManager.config.allowedApps);
-                      if (val) {
-                        if (!list.any((a) => a.toLowerCase() == name.toLowerCase())) list.add(name);
-                      } else {
+              if (widget.guestManager.config.allowedApps.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text('No apps allowed yet. Add apps from the APPS tab or below.', style: TextStyle(color: Colors.amber, fontSize: 11)),
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: widget.guestManager.config.allowedApps.map((name) {
+                    return Chip(
+                      backgroundColor: widget.accentColor.withOpacity(0.18),
+                      side: BorderSide(color: widget.accentColor.withOpacity(0.6)),
+                      avatar: CircleAvatar(
+                        backgroundColor: widget.accentColor,
+                        radius: 10,
+                        child: const Icon(Icons.check, size: 12, color: Colors.black),
+                      ),
+                      label: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                      deleteIcon: const Icon(Icons.close_rounded, size: 16, color: Colors.redAccent),
+                      onDeleted: () async {
+                        final list = List<String>.from(widget.guestManager.config.allowedApps);
                         list.removeWhere((a) => a.toLowerCase() == name.toLowerCase());
-                      }
-                      await widget.guestManager.updatePermissions(allowedApps: list);
-                      setState(() {});
-                      widget.onGuestChanged();
-                    },
-                  );
-                }).toList(),
-              ),
+                        await widget.guestManager.updatePermissions(allowedApps: list);
+                        setState(() {});
+                        widget.onGuestChanged();
+                      },
+                    );
+                  }).toList(),
+                ),
             ],
           ),
         ),
