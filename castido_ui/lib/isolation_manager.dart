@@ -28,6 +28,24 @@ class CastidoIsolationStatus {
 }
 
 class CastidoIsolationManager {
+  static int? navPillPid;
+  static int? navPillWindowId;
+
+  static int? _parseWinId(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return null;
+    return (s.startsWith('0x') || s.startsWith('0X'))
+        ? int.tryParse(s.substring(2), radix: 16)
+        : int.tryParse(s);
+  }
+
+  static bool isNavPillWindow(String winId, {int? winPid}) {
+    final wid = _parseWinId(winId);
+    if (navPillWindowId != null && wid != null && wid == navPillWindowId) return true;
+    if (navPillPid != null && winPid != null && winPid == navPillPid) return true;
+    return false;
+  }
+
   static const List<String> _blockedWindowTokens = [
     'synaptic',
     'gparted',
@@ -144,8 +162,11 @@ class CastidoIsolationManager {
       }
     } catch (_) {}
 
-    // 1. Exact Kernel PID match: ONLY our own Castido Shell process can be 'castido'!
+    // 1. Exact Kernel PID / XID match: ONLY Castido Shell or its own Nav Pill can be 'castido'!
     if (winPid != null && winPid == pid) {
+      return 'castido';
+    }
+    if (isNavPillWindow(winId, winPid: winPid)) {
       return 'castido';
     }
 
@@ -227,6 +248,9 @@ class CastidoIsolationManager {
         final m = RegExp(r'^WINDOW=(\d+)', multiLine: true).firstMatch(locRes.stdout.toString());
         if (m != null) {
           final ptrWinId = m.group(1)!;
+          if (isNavPillWindow(ptrWinId)) {
+            return {'status': 'castido', 'winId': ptrWinId};
+          }
           if (ptrWinId == activeInfo['winId']) {
             return activeInfo;
           }

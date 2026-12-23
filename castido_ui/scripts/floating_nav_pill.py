@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import cairo
 import json
 import math
 import os
@@ -17,7 +18,7 @@ BLOCKED_SNAP_TOKENS = ('polkit', 'synaptic', 'gparted', 'lxpolkit', 'password', 
 DESKTOP_CLASS_TOKENS = ('nemo-desktop', 'xfdesktop', 'pcmanfm-desktop', 'castidonavpill')
 
 
-def parse_hex_rgb(hx, fallback=(0.04, 0.07, 0.13)):
+def parse_hex_rgb(hx, fallback=(0.043, 0.067, 0.125)):
     try:
         s = str(hx or '').strip().lstrip('#')
         if len(s) == 6:
@@ -27,9 +28,19 @@ def parse_hex_rgb(hx, fallback=(0.04, 0.07, 0.13)):
     return fallback
 
 
-class CastidoUnifiedPill(Gtk.Window):
+def rounded_rect(cr, x, y, w, h, r):
+    r = min(r, w / 2.0, h / 2.0)
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+class CastidoCairoPill(Gtk.Window):
     def __init__(self, state_path, castido_pid, snap_dir):
-        # POPUP => X11 override_redirect=True (stays ABOVE YouTube F11 Fullscreen on Muffin/XFCE/Debian)
+        # POPUP => X11 override_redirect=True (floats above YouTube F11 Fullscreen on Muffin/XFCE/Debian)
         super().__init__(type=Gtk.WindowType.POPUP)
         self.state_path = state_path
         self.castido_pid = int(castido_pid)
@@ -43,14 +54,24 @@ class CastidoUnifiedPill(Gtk.Window):
         self.anchor = 'bottom-center'
         self.shape = 'pill'
         self.bg_hex = '#0B1120'
-        self.accent_hex = '#00F5D4'
-        self.win_w = 258
-        self.win_h = 40
+        self.accent_hex = '#00A3FF'
+        self.win_w = 248
+        self.win_h = 46
         self.cur_x = 0
         self.cur_y = 0
         self.is_shown = False
+        self.hover_slot = None
+        self.last_xid = None
         self.last_snap_cleanup = 0
-        self.css_provider = Gtk.CssProvider()
+
+        # Button slot definitions (center x inside window)
+        self.slots = [
+            ('back', 32),
+            ('home', 74),
+            ('recent', 116),
+            ('qr', 170),
+            ('close', 218),
+        ]
 
         self.set_title('CastidoNavPill')
         self.set_decorated(False)
@@ -66,45 +87,23 @@ class CastidoUnifiedPill(Gtk.Window):
         if visual is not None and screen.is_composited():
             self.set_visual(visual)
 
-        Gtk.StyleContext.add_provider_for_screen(
-            screen,
-            self.css_provider,
-            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        self.area = Gtk.DrawingArea()
+        self.area.set_size_request(self.win_w, self.win_h)
+        self.area.add_events(
+            Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
         )
+        self.area.connect('draw', self.on_draw)
+        self.area.connect('motion-notify-event', self.on_motion)
+        self.area.connect('leave-notify-event', self.on_leave)
+        self.area.connect('button-press-event', self.on_press)
+        self.add(self.area)
 
-        self.pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.pill.get_style_context().add_class('castido-pill')
-
-        def make_btn(label, tip, cb, cls=''):
-            b = Gtk.Button(label=label)
-            b.set_tooltip_text(tip)
-            b.set_can_focus(False)
-            ctx = b.get_style_context()
-            ctx.add_class('castido-btn')
-            if cls:
-                ctx.add_class(cls)
-            b.connect('button-press-event', lambda _w, _e: cb())
-            return b
-
-        def make_sep():
-            s = Gtk.Box()
-            s.get_style_context().add_class('castido-sep')
-            s.set_size_request(1, 18)
-            s.set_valign(Gtk.Align.CENTER)
-            return s
-
-        self.pill.pack_start(make_btn('←', 'Back', lambda: self._emit('back')), True, True, 0)
-        self.pill.pack_start(make_btn('⌂', 'Castido Home', lambda: self._emit('home'), 'accent'), True, True, 0)
-        self.pill.pack_start(make_btn('⧉', 'Recent Apps', lambda: self._emit('recent')), True, True, 0)
-        self.pill.pack_start(make_sep(), False, False, 3)
-        self.pill.pack_start(make_btn('QR', 'Guest QR', lambda: self._emit('qr'), 'qr'), True, True, 0)
-        self.pill.pack_start(make_sep(), False, False, 3)
-        self.pill.pack_start(make_btn('✕', 'Hide until mouse moves away', self._temp_hide, 'close'), True, True, 0)
-
-        self.add(self.pill)
         self.set_default_size(self.win_w, self.win_h)
+        self.realize()
+        self._emit_xid()
         self.load_state(force=True)
-        # Start hidden until mouse nears anchor (zero watermark, zero click blocking!)
         self.hide()
         self.is_shown = False
 
@@ -112,20 +111,19 @@ class CastidoUnifiedPill(Gtk.Window):
 
         GLib.timeout_add(300, self.load_state)
         GLib.timeout_add(55, self.update_proximity_and_visibility)
-        GLib.timeout_add(1000, self.capture_active_snapshot)
+        GLib.timeout_add(1100, self.capture_active_snapshot)
         GLib.timeout_add(2000, self.check_parent_alive)
 
-    def _emit(self, action):
-        self.emit_raw(action)
-        return True
-
-    def _temp_hide(self):
-        # Hide immediately so user can freely click anything underneath until mouse moves away (>260px)
-        self.temp_hidden = True
-        if self.is_shown:
-            self.hide()
-            self.is_shown = False
-        return True
+    def _emit_xid(self):
+        try:
+            gw = self.get_window()
+            if gw is not None and isinstance(gw, GdkX11.X11Window):
+                xid = gw.get_xid()
+                if xid and xid != self.last_xid:
+                    self.last_xid = xid
+                    self.emit_raw(f'xid:{xid}')
+        except Exception:
+            pass
 
     def emit_raw(self, action):
         try:
@@ -142,57 +140,159 @@ class CastidoUnifiedPill(Gtk.Window):
             Gtk.main_quit()
             return False
 
-    def apply_css(self):
-        radius = 12 if self.shape == 'rounded' else 22
-        r, g, b = parse_hex_rgb(self.bg_hex)
-        ar, ag, ab = parse_hex_rgb(self.accent_hex, (0.0, 0.96, 0.83))
-        css = f"""
-        window {{ background: transparent; }}
-        .castido-pill {{
-            background-color: rgba({int(r*255)}, {int(g*255)}, {int(b*255)}, 0.88);
-            border: 1.2px solid rgba({int(ar*255)}, {int(ag*255)}, {int(ab*255)}, 0.55);
-            border-radius: {radius}px;
-            padding: 3px 8px;
-        }}
-        .castido-sep {{
-            background-color: rgba(255, 255, 255, 0.14);
-        }}
-        .castido-btn {{
-            background: transparent;
-            background-image: none;
-            box-shadow: none;
-            border: none;
-            border-radius: {max(8, radius - 4)}px;
-            color: rgba(255, 255, 255, 0.90);
-            font-weight: 800;
-            font-size: 14px;
-            padding: 2px 8px;
-            min-width: 30px;
-            min-height: 26px;
-        }}
-        .castido-btn:hover {{
-            background-color: rgba(255, 255, 255, 0.14);
-        }}
-        .castido-btn.accent {{
-            color: {self.accent_hex};
-            font-size: 15px;
-        }}
-        .castido-btn.qr {{
-            color: #38EF7D;
-            font-size: 10.5px;
-        }}
-        .castido-btn.close {{
-            color: rgba(255, 255, 255, 0.50);
-            font-size: 12px;
-            padding: 2px 6px;
-            min-width: 24px;
-        }}
-        .castido-btn.close:hover {{
-            color: #ff6b6b;
-            background-color: rgba(255, 82, 82, 0.18);
-        }}
-        """
-        self.css_provider.load_from_data(css.encode('utf-8'))
+    def _slot_at(self, px):
+        for name, cx in self.slots:
+            if abs(px - cx) <= 21:
+                return name
+        return None
+
+    def on_motion(self, _w, ev):
+        s = self._slot_at(ev.x)
+        if s != self.hover_slot:
+            self.hover_slot = s
+            self.area.queue_draw()
+        return False
+
+    def on_leave(self, _w, _ev):
+        if self.hover_slot is not None:
+            self.hover_slot = None
+            self.area.queue_draw()
+        return False
+
+    def on_press(self, _w, ev):
+        if ev.button != 1:
+            return True
+        slot = self._slot_at(ev.x)
+        if slot == 'close':
+            self.temp_hidden = True
+            if self.is_shown:
+                self.hide()
+                self.is_shown = False
+            return True
+        if slot in ('home', 'recent', 'qr'):
+            # Capture exact last frame of active app BEFORE switching to Castido!
+            self.capture_active_snapshot()
+        if slot in ('back', 'home', 'recent', 'qr'):
+            self.emit_raw(slot)
+        return True
+
+    def on_draw(self, _w, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+
+        pad_x, pad_y = 4, 4
+        pw = self.win_w - pad_x * 2
+        ph = self.win_h - pad_y * 2
+        r = 12 if self.shape == 'rounded' else ph / 2.0
+
+        br, bg, bb = parse_hex_rgb(self.bg_hex)
+        ar, ag, ab = parse_hex_rgb(self.accent_hex, (0.0, 0.64, 1.0))
+
+        # Soft outer shadow
+        rounded_rect(cr, pad_x, pad_y + 1, pw, ph, r)
+        cr.set_source_rgba(0, 0, 0, 0.38)
+        cr.fill()
+
+        # Glass dark pill fill
+        rounded_rect(cr, pad_x, pad_y, pw, ph, r)
+        cr.set_source_rgba(br, bg, bb, 0.88)
+        cr.fill_preserve()
+
+        # Accent border (matches original Castido pill)
+        cr.set_source_rgba(ar, ag, ab, 0.55)
+        cr.set_line_width(1.25)
+        cr.stroke()
+
+        cy = self.win_h / 2.0
+
+        # Vertical dividers matching original pill
+        cr.set_source_rgba(1, 1, 1, 0.14)
+        cr.set_line_width(1.0)
+        for dx in (143, 195):
+            cr.move_to(dx, cy - 9)
+            cr.line_to(dx, cy + 9)
+            cr.stroke()
+
+        # Hover circle highlight
+        if self.hover_slot is not None:
+            for name, cx in self.slots:
+                if name == self.hover_slot:
+                    cr.arc(cx, cy, 15, 0, 2 * math.pi)
+                    if name == 'close':
+                        cr.set_source_rgba(1.0, 0.32, 0.32, 0.22)
+                    else:
+                        cr.set_source_rgba(1, 1, 1, 0.13)
+                    cr.fill()
+                    break
+
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+
+        # 1) Back arrow (<-)
+        bx = 32
+        cr.set_source_rgba(1, 1, 1, 0.92)
+        cr.set_line_width(2.0)
+        cr.move_to(bx + 6, cy)
+        cr.line_to(bx - 6, cy)
+        cr.move_to(bx - 1, cy - 5)
+        cr.line_to(bx - 6, cy)
+        cr.line_to(bx - 1, cy + 5)
+        cr.stroke()
+
+        # 2) Home icon (in theme accent color)
+        hx = 74
+        cr.set_source_rgba(ar, ag, ab, 1.0)
+        cr.set_line_width(1.9)
+        cr.move_to(hx - 7, cy - 0.5)
+        cr.line_to(hx, cy - 7)
+        cr.line_to(hx + 7, cy - 0.5)
+        cr.stroke()
+        cr.move_to(hx - 5, cy - 1)
+        cr.line_to(hx - 5, cy + 6.5)
+        cr.line_to(hx + 5, cy + 6.5)
+        cr.line_to(hx + 5, cy - 1)
+        cr.stroke()
+
+        # 3) Recent Apps stacked layers icon (matches Icons.layers_rounded)
+        lx = 116
+        cr.set_source_rgba(1, 1, 1, 0.92)
+        cr.set_line_width(1.7)
+        cr.move_to(lx, cy - 7)
+        cr.line_to(lx + 7.5, cy - 2.5)
+        cr.line_to(lx, cy + 2)
+        cr.line_to(lx - 7.5, cy - 2.5)
+        cr.close_path()
+        cr.fill()
+        cr.move_to(lx - 7.2, cy + 2.2)
+        cr.line_to(lx, cy + 6.5)
+        cr.line_to(lx + 7.2, cy + 2.2)
+        cr.stroke()
+
+        # 4) Green mini QR icon (matches Icons.qr_code_2_rounded)
+        qx = 170
+        gr, gg, gb = (0.22, 0.937, 0.49)
+        cr.set_source_rgba(gr, gg, gb, 0.98)
+        cr.set_line_width(1.4)
+        for ox, oy in ((-6.5, -6.5), (1.5, -6.5), (-6.5, 1.5)):
+            rounded_rect(cr, qx + ox, cy + oy, 5, 5, 1.0)
+            cr.stroke()
+        cr.rectangle(qx + 1.8, cy + 1.8, 2.0, 2.0)
+        cr.rectangle(qx + 4.8, cy + 4.8, 2.0, 2.0)
+        cr.rectangle(qx + 4.8, cy + 1.8, 1.6, 1.6)
+        cr.fill()
+
+        # 5) Subtle X temp-hide button (opposite to Back arrow)
+        xx = 218
+        cr.set_source_rgba(1.0, 0.42, 0.42, 0.95) if self.hover_slot == 'close' else cr.set_source_rgba(1, 1, 1, 0.55)
+        cr.set_line_width(1.8)
+        cr.move_to(xx - 4.5, cy - 4.5)
+        cr.line_to(xx + 4.5, cy + 4.5)
+        cr.move_to(xx + 4.5, cy - 4.5)
+        cr.line_to(xx - 4.5, cy + 4.5)
+        cr.stroke()
+        return False
 
     def reposition(self):
         display = Gdk.Display.get_default()
@@ -205,13 +305,13 @@ class CastidoUnifiedPill(Gtk.Window):
         sw, sh = geo.width, geo.height
         gx, gy = geo.x, geo.y
         if self.anchor == 'bottom-left':
-            x, y = gx + 24, gy + sh - self.win_h - 18
+            x, y = gx + 24, gy + sh - self.win_h - 14
         elif self.anchor == 'bottom-right':
-            x, y = gx + sw - self.win_w - 24, gy + sh - self.win_h - 18
+            x, y = gx + sw - self.win_w - 24, gy + sh - self.win_h - 14
         elif self.anchor == 'top-center':
-            x, y = gx + (sw - self.win_w) // 2, gy + 16
+            x, y = gx + (sw - self.win_w) // 2, gy + 12
         else:
-            x, y = gx + (sw - self.win_w) // 2, gy + sh - self.win_h - 18
+            x, y = gx + (sw - self.win_w) // 2, gy + sh - self.win_h - 14
         self.cur_x, self.cur_y = x, y
         self.move(x, y)
 
@@ -228,14 +328,13 @@ class CastidoUnifiedPill(Gtk.Window):
                     self.anchor = str(d.get('anchor', 'bottom-center'))
                     self.shape = str(d.get('shape', 'pill'))
                     self.bg_hex = str(d.get('color', '#0B1120'))
-                    self.accent_hex = str(d.get('accent', '#00F5D4'))
-                    self.apply_css()
+                    self.accent_hex = str(d.get('accent', '#00A3FF'))
                     self.reposition()
+                    self.area.queue_draw()
                     if (not self.enabled or self.suppress) and self.is_shown:
                         self.hide()
                         self.is_shown = False
             elif force:
-                self.apply_css()
                 self.reposition()
         except Exception:
             pass
@@ -260,25 +359,24 @@ class CastidoUnifiedPill(Gtk.Window):
             cy = self.cur_y + self.win_h / 2.0
             dist = math.hypot(px - cx, py - cy)
 
-            # Reset temp_hidden once pointer moves far away from pill anchor!
             if self.temp_hidden:
                 if dist > 260:
                     self.temp_hidden = False
                 return True
 
-            # Completely hide when far away => ZERO watermark, ZERO click blocking!
+            # Completely hidden when far away => ZERO watermark, ZERO click blocking!
             if dist > 220:
                 if self.is_shown:
                     self.hide()
                     self.is_shown = False
                 return True
 
-            # Smooth fade in as cursor approaches anchor (220px -> 75px => 0.0 -> 1.0)
-            op = 1.0 if dist <= 75 else max(0.05, 1.0 - (dist - 75.0) / 145.0)
+            op = 1.0 if dist <= 80 else max(0.06, 1.0 - (dist - 80.0) / 140.0)
             if not self.is_shown:
                 self.reposition()
                 self.set_opacity(round(op, 2))
                 self.show_all()
+                self._emit_xid()
                 self.is_shown = True
             else:
                 self.set_opacity(round(op, 2))
@@ -325,9 +423,8 @@ class CastidoUnifiedPill(Gtk.Window):
             if not out:
                 return True
             xid = int(out)
-            if xid <= 0:
+            if xid <= 0 or (self.last_xid and xid == self.last_xid):
                 return True
-            # Exact Kernel PID filter: skip ONLY Castido itself & this pill
             try:
                 pid_out = subprocess.check_output(
                     ['xdotool', 'getwindowpid', str(xid)],
@@ -339,7 +436,6 @@ class CastidoUnifiedPill(Gtk.Window):
                     return True
             except Exception:
                 pass
-            # Check WM_CLASS & title: skip Desktop & sensitive root/auth windows (DO NOT skip ~/Castido2 terminals!)
             try:
                 wclass = subprocess.check_output(
                     ['xprop', '-id', str(xid), 'WM_CLASS'],
@@ -397,7 +493,7 @@ def main():
         sys.exit(1)
     signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
     signal.signal(signal.SIGINT, lambda *_: Gtk.main_quit())
-    win = CastidoUnifiedPill(sys.argv[1], sys.argv[2], sys.argv[3])
+    win = CastidoCairoPill(sys.argv[1], sys.argv[2], sys.argv[3])
     win.connect('destroy', Gtk.main_quit)
     Gtk.main()
 

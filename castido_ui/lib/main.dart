@@ -347,9 +347,17 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     try {
       final proc = await Process.start('python3', [scriptPath, statePath, '$pid', snapDir]);
       _floatingNavProc = proc;
+      CastidoIsolationManager.navPillPid = proc.pid;
       proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((raw) async {
         final cmd = raw.trim().toLowerCase();
         if (!mounted || cmd.isEmpty) return;
+        if (cmd.startsWith('xid:')) {
+          final xid = int.tryParse(cmd.substring(4).trim());
+          if (xid != null && xid > 0) {
+            CastidoIsolationManager.navPillWindowId = xid;
+          }
+          return;
+        }
         if (cmd == 'ready') {
           if (!_floatingPillActive) {
             setState(() => _floatingPillActive = true);
@@ -386,6 +394,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       proc.exitCode.then((_) {
         if (identical(_floatingNavProc, proc)) {
           _floatingNavProc = null;
+          CastidoIsolationManager.navPillPid = null;
+          CastidoIsolationManager.navPillWindowId = null;
           if (mounted && _floatingPillActive) {
             setState(() => _floatingPillActive = false);
           } else {
@@ -3698,33 +3708,81 @@ _requestOpenConsole(tab: 'guest');
 
   Widget _buildRecentWindowsOverlay() {
     _syncFloatingNavPillState();
+    String? resolveFirstIcon(List<String> names) {
+      for (final n in names) {
+        final p = CastidoAppsManager.resolveIcon(n);
+        if (p != null && p.isNotEmpty) return p;
+      }
+      return null;
+    }
+
     Map<String, dynamic> styleForWindow(String title, String wmClass) {
       final t = '$wmClass $title'.toLowerCase();
       if (t.contains('youtube')) {
-        return {'icon': Icons.play_circle_fill_rounded, 'color': const Color(0xFFFF3D57), 'label': 'YouTube'};
+        return {
+          'icon': Icons.play_circle_fill_rounded,
+          'color': const Color(0xFFFF3D57),
+          'label': 'YouTube',
+          'iconPath': null,
+        };
       }
       if (t.contains('firefox')) {
-        return {'icon': Icons.local_fire_department_rounded, 'color': const Color(0xFFFF7A30), 'label': 'Firefox'};
+        return {
+          'icon': Icons.public_rounded,
+          'color': const Color(0xFFFF7A30),
+          'label': 'Firefox',
+          'iconPath': resolveFirstIcon(['firefox', 'firefox-esr', 'mozilla-firefox']),
+        };
       }
       if (t.contains('chrome') || t.contains('chromium') || t.contains('brave')) {
-        return {'icon': Icons.public_rounded, 'color': const Color(0xFF38BDF8), 'label': 'Browser'};
+        return {
+          'icon': Icons.public_rounded,
+          'color': const Color(0xFF38BDF8),
+          'label': 'Browser',
+          'iconPath': resolveFirstIcon(['chromium', 'chromium-browser', 'google-chrome', 'brave-browser']),
+        };
       }
       if (t.contains('nemo') || t.contains('thunar') || t.contains('pcmanfm') || t.contains('nautilus') || t.contains('dolphin') || t.contains('files')) {
-        return {'icon': Icons.folder_rounded, 'color': const Color(0xFF38EF7D), 'label': 'Files'};
+        return {
+          'icon': Icons.folder_rounded,
+          'color': const Color(0xFF38EF7D),
+          'label': 'Files',
+          'iconPath': resolveFirstIcon(['system-file-manager', 'nemo', 'thunar', 'org.gnome.Nautilus', 'pcmanfm', 'folder']),
+        };
       }
       if (t.contains('vlc') || t.contains('mpv') || t.contains('kodi') || t.contains('media')) {
-        return {'icon': Icons.movie_rounded, 'color': const Color(0xFFB388FF), 'label': 'Media'};
+        return {
+          'icon': Icons.movie_rounded,
+          'color': const Color(0xFFB388FF),
+          'label': 'Media',
+          'iconPath': resolveFirstIcon(['vlc', 'mpv', 'kodi', 'multimedia-video-player']),
+        };
       }
       if (t.contains('gnome-terminal') || t.contains('xfce4-terminal') || t.contains('terminal') || t.contains('xterm') || t.contains('konsole') || t.contains('alacritty') || t.contains('kitty')) {
-        return {'icon': Icons.terminal_rounded, 'color': const Color(0xFF00F5D4), 'label': 'Terminal'};
+        return {
+          'icon': Icons.terminal_rounded,
+          'color': const Color(0xFF00F5D4),
+          'label': 'Terminal',
+          'iconPath': resolveFirstIcon(['utilities-terminal', 'org.gnome.Terminal', 'gnome-terminal', 'xfce4-terminal']),
+        };
       }
       if (t.contains('screenshot')) {
-        return {'icon': Icons.camera_alt_rounded, 'color': const Color(0xFFFFC107), 'label': 'Screenshot'};
+        return {
+          'icon': Icons.camera_alt_rounded,
+          'color': const Color(0xFFFFC107),
+          'label': 'Screenshot',
+          'iconPath': resolveFirstIcon(['applets-screenshooter', 'gnome-screenshot', 'org.gnome.Screenshot']),
+        };
       }
       if (t.contains('code') || t.contains('vscode')) {
-        return {'icon': Icons.code_rounded, 'color': const Color(0xFF3B82F6), 'label': 'Editor'};
+        return {
+          'icon': Icons.code_rounded,
+          'color': const Color(0xFF3B82F6),
+          'label': 'Editor',
+          'iconPath': resolveFirstIcon(['vscode', 'code']),
+        };
       }
-      return {'icon': Icons.window_rounded, 'color': _accentColor, 'label': 'App'};
+      return {'icon': Icons.window_rounded, 'color': _accentColor, 'label': 'App', 'iconPath': null};
     }
 
     return Positioned.fill(
@@ -3831,6 +3889,22 @@ _requestOpenConsole(tab: 'guest');
                             final Color cardColor = st['color'] as Color;
                             final IconData cardIcon = st['icon'] as IconData;
                             final String cardLabel = st['label'] as String;
+                            final String? cardIconPath = st['iconPath'] as String?;
+                            Widget cardLogoWidget(double sz) {
+                              if (cardIconPath != null && cardIconPath.isNotEmpty) {
+                                return ClipRRect(
+                                  borderRadius: BorderRadius.circular(sz * 0.22),
+                                  child: Image.file(
+                                    File(cardIconPath),
+                                    width: sz,
+                                    height: sz,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) => Icon(cardIcon, color: cardColor, size: sz),
+                                  ),
+                                );
+                              }
+                              return Icon(cardIcon, color: cardColor, size: sz);
+                            }
 
                             return InkWell(
                               borderRadius: BorderRadius.circular(24),
@@ -3869,7 +3943,7 @@ _requestOpenConsole(tab: 'guest');
                                       padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
                                       child: Row(
                                         children: [
-                                          Icon(cardIcon, color: cardColor, size: 20),
+                                          cardLogoWidget(20),
                                           const SizedBox(width: 8),
                                           Expanded(
                                             child: Text(
@@ -3922,23 +3996,24 @@ _requestOpenConsole(tab: 'guest');
                                                   children: [
                                                     Image.file(
                                                       snapFile,
+                                                      key: ValueKey('snap_${id}_${snapFile.lastModifiedSync().millisecondsSinceEpoch}'),
                                                       fit: BoxFit.cover,
                                                       gaplessPlayback: true,
                                                       errorBuilder: (_, __, ___) => Center(
-                                                        child: Icon(cardIcon, color: cardColor, size: 42),
+                                                        child: cardLogoWidget(44),
                                                       ),
                                                     ),
                                                     Positioned(
                                                       top: 8,
                                                       left: 8,
                                                       child: Container(
-                                                        padding: const EdgeInsets.all(6),
+                                                        padding: const EdgeInsets.all(5),
                                                         decoration: BoxDecoration(
                                                           shape: BoxShape.circle,
-                                                          color: const Color(0xCC060C18),
-                                                          border: Border.all(color: cardColor.withOpacity(0.8), width: 1.2),
+                                                          color: const Color(0xDD060C18),
+                                                          border: Border.all(color: cardColor.withOpacity(0.85), width: 1.2),
                                                         ),
-                                                        child: Icon(cardIcon, color: cardColor, size: 16),
+                                                        child: cardLogoWidget(18),
                                                       ),
                                                     ),
                                                     Positioned(
@@ -3987,7 +4062,7 @@ _requestOpenConsole(tab: 'guest');
                                                     color: cardColor.withOpacity(0.16),
                                                     border: Border.all(color: cardColor.withOpacity(0.5)),
                                                   ),
-                                                  child: Icon(cardIcon, color: cardColor, size: 36),
+                                                  child: cardLogoWidget(38),
                                                 ),
                                                 const SizedBox(height: 12),
                                                 Padding(
