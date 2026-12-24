@@ -1395,19 +1395,25 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     } catch (_) {}
   }
 
-  void _schedulePreviewAutoCapture() {
+  void _schedulePreviewAutoCapture({int attempt = 0}) {
     _previewCaptureTimer?.cancel();
-    if (_activeThemeId == 'default') return;
     final savePath = CastidoThemeVault.getPreviewSavePath(_activeThemeId, _activeThemeBaseDir, _activeThemeIsBuiltIn);
     if (File(savePath).existsSync()) return;
 
-    _previewCaptureTimer = Timer(const Duration(milliseconds: 1100), () async {
-      if (!mounted || _showDebugConsole) return;
+    final delayMs = attempt == 0 ? 2800 : 1500;
+    _previewCaptureTimer = Timer(Duration(milliseconds: delayMs), () async {
+      if (!mounted) return;
+      if (_showDebugConsole) {
+        if (attempt < 4) _schedulePreviewAutoCapture(attempt: attempt + 1);
+        return;
+      }
       try {
         final ctx = _bgSampleKey.currentContext;
-        if (ctx == null) return;
-        final boundary = ctx.findRenderObject() as RenderRepaintBoundary?;
-        if (boundary == null || boundary.debugNeedsPaint) return;
+        final boundary = ctx?.findRenderObject() as RenderRepaintBoundary?;
+        if (ctx == null || boundary == null || boundary.debugNeedsPaint) {
+          if (attempt < 4) _schedulePreviewAutoCapture(attempt: attempt + 1);
+          return;
+        }
         final ui.Image img = await boundary.toImage(pixelRatio: 0.30);
         final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
         img.dispose();
@@ -1415,7 +1421,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           await File(savePath).writeAsBytes(byteData.buffer.asUint8List());
           CastidoLogger.success('Preview auto-captured: $savePath');
         }
-      } catch (_) {}
+      } catch (_) {
+        if (attempt < 4) _schedulePreviewAutoCapture(attempt: attempt + 1);
+      }
     });
   }
 
