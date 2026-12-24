@@ -101,26 +101,92 @@ class CastidoAppsManager {
     return null;
   }
 
-  /// Method 2: Generic XDG .desktop Category auto-discovery with alias matching.
+  static File get _usageFile => File(resolveCastidoPath('app_usage.json'));
+  static Map<String, int>? _usageCache;
+
+  static Map<String, int> loadUsageSync() {
+    if (_usageCache != null) return _usageCache!;
+    final Map<String, int> out = {};
+    try {
+      if (_usageFile.existsSync()) {
+        final raw = jsonDecode(_usageFile.readAsStringSync());
+        if (raw is Map) {
+          raw.forEach((k, v) {
+            final n = (v is num) ? v.toInt() : int.tryParse(v.toString()) ?? 0;
+            if (n > 0) out[k.toString().toLowerCase()] = n;
+          });
+        }
+      }
+    } catch (_) {}
+    _usageCache = out;
+    return out;
+  }
+
+  static void recordAppUsage({String? appName, String? execCmd}) {
+    try {
+      final usage = Map<String, int>.from(loadUsageSync());
+      final Set<String> keys = {};
+      if (appName != null && appName.trim().isNotEmpty) {
+        keys.add(appName.trim().toLowerCase());
+      }
+      if (execCmd != null && execCmd.trim().isNotEmpty) {
+        final bin = execCmd.trim().split(RegExp(r'\s+')).first.split('/').last.toLowerCase();
+        if (bin.isNotEmpty && !bin.startsWith('__') && bin != 'pkexec') {
+          keys.add(bin);
+        }
+      }
+      if (keys.isEmpty) return;
+      for (final k in keys) {
+        usage[k] = (usage[k] ?? 0) + 1;
+      }
+      _usageCache = usage;
+      _usageFile.writeAsStringSync(jsonEncode(usage));
+    } catch (_) {}
+  }
+
+  static int _usageScore(CastidoInstalledApp a, Map<String, int> usage) {
+    final byName = usage[a.name.trim().toLowerCase()] ?? 0;
+    final bin = a.execCmd.trim().split(RegExp(r'\s+')).first.split('/').last.toLowerCase();
+    final byBin = bin.isNotEmpty ? (usage[bin] ?? 0) : 0;
+    return byName > byBin ? byName : byBin;
+  }
+
+  /// Method 2: Category auto-discovery (Most-used first, then alphabetical order).
   static Future<CastidoInstalledApp?> findFirstInstalledByCategory(String category) async {
     final targets = _expandCategoryAliases(category);
     if (targets.isEmpty) return null;
     try {
       final apps = await scanDesktopAppsAsync();
+      final usage = loadUsageSync();
+      final List<CastidoInstalledApp> preferred = [];
+      final List<CastidoInstalledApp> fallback = [];
+      final Set<String> seen = {};
+
       for (final target in targets) {
         for (final a in apps) {
+          final ex = a.execCmd.toLowerCase();
+          if (ex.contains('apt://') || ex.startsWith('xdg-open apt:')) continue;
           final cats = a.categories.toLowerCase();
-          if (cats.contains(target) &&
-              (target != 'audiovideo' || cats.contains('player') || cats.contains('video'))) {
-            return a;
+          if (!cats.contains(target)) continue;
+          final key = '${a.name}::${a.execCmd}';
+          if (!seen.add(key)) continue;
+          if (target != 'audiovideo' || cats.contains('player') || cats.contains('video')) {
+            preferred.add(a);
+          } else {
+            fallback.add(a);
           }
         }
       }
-      for (final target in targets) {
-        for (final a in apps) {
-          if (a.categories.toLowerCase().contains(target)) return a;
-        }
-      }
+
+      final pool = preferred.isNotEmpty ? preferred : fallback;
+      if (pool.isEmpty) return null;
+      pool.sort((a, b) {
+        final sA = _usageScore(a, usage);
+        final sB = _usageScore(b, usage);
+        if (sA != sB) return sB.compareTo(sA);
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+      return pool.first;
     } catch (_) {}
     return null;
   }
@@ -150,7 +216,8 @@ class CastidoAppsManager {
       'color': '#B388FF',
       'type': 'apt',
       'package': 'vlc',
-      'command': 'mpv || vlc',
+      'category': 'AudioVideo',
+      'command': '',
     },
     'files': {
       'name': 'Files',

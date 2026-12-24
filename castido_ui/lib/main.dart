@@ -676,7 +676,15 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 final String regType = reg['type'] ?? 'apt';
                 final String regColor = reg['color'] ?? '';
                 final String resolvedPath = _autoResolveBrandIcon(regName, regIcon, regCmd);
-                final bool regInstalled = regCmd.startsWith('__OPEN_') || regCmd.startsWith('http') || _isCommandInstalled(regCmd);
+                final String regCat = (reg['category'] ?? '').trim();
+                final bool regAllowReplace = (app['replaceIcon'] == false ||
+                        app['allowIconReplace'] == false ||
+                        app['keepIcon'] == true ||
+                        app['lockIcon'] == true)
+                    ? false
+                    : regCat.isNotEmpty;
+                final bool regInstalled = regCmd.isNotEmpty &&
+                    (regCmd.startsWith('__OPEN_') || regCmd.startsWith('http') || _isCommandInstalled(regCmd));
                 return <String, dynamic>{
                   'ref': refId,
                   'type': regType,
@@ -685,8 +693,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                   'iconPath': resolvedPath,
                   'designerIconPath': resolvedPath,
                   'package': regPkg,
-                  'category': reg['category'] ?? '',
-                  'replaceIcon': false,
+                  'category': regCat,
+                  'replaceIcon': regAllowReplace,
                   'showInstallBadge': (app['showInstallBadge'] ?? themeShowInstallBadge) == true,
                   'installed': regInstalled,
                   'color': _parseColor(regColor, fallback: _accentColor),
@@ -911,6 +919,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     if (pauseMedia) {
       _audioEngine.pauseForAppLaunch();
     }
+    CastidoAppsManager.recordAppUsage(execCmd: cmd);
     Process.start('bash', ['-c', prepared], mode: ProcessStartMode.detached);
   }
 
@@ -2622,8 +2631,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     }
 
     if (launchCmd.isNotEmpty && (launchCmd.startsWith('http') || _isCommandInstalled(launchCmd))) {
-      _safeRunShell(launchCmd, pauseMedia: true, asGuest: fromGuest);
       final label = (app['resolvedAppName'] ?? app['name'] ?? 'App').toString();
+      CastidoAppsManager.recordAppUsage(appName: label, execCmd: launchCmd);
+      _safeRunShell(launchCmd, pauseMedia: true, asGuest: fromGuest);
       _notify("Launching $label...");
       return;
     }
@@ -2641,6 +2651,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
           app['iconPath'] = foundIcon;
         }
         setState(() {});
+        CastidoAppsManager.recordAppUsage(appName: found.name, execCmd: found.execCmd);
         _safeRunShell(found.execCmd, pauseMedia: true, asGuest: fromGuest);
         _notify("Launching ${found.name}...");
         return;
