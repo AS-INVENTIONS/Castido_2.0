@@ -914,6 +914,15 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       serverPort: _devServer.port,
     );
     if (asGuest) {
+      if (prepared.contains('||')) {
+        for (final part in prepared.split('||')) {
+          final t = part.trim();
+          if (t.isNotEmpty && _isCommandInstalled(t)) {
+            prepared = t;
+            break;
+          }
+        }
+      }
       prepared = CastidoIsolationManager.wrapCommandForGuestIfProvisioned(prepared);
     }
     if (pauseMedia) {
