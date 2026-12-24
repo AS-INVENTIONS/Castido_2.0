@@ -54,24 +54,33 @@ if [ -z "$RAW_CMD" ]; then
   exit 2
 fi
 
-read -r BIN _ <<< "$RAW_CMD"
-BIN_BASE="$(basename "$BIN")"
-
-case "$BIN_BASE" in
-  chromium|chromium-browser|google-chrome|brave-browser|firefox|mpv|vlc)
-    ;;
-  *)
-    echo "[KERNEL-GATE] Blocked non-whitelisted guest binary: $BIN_BASE" >&2
-    exit 126
-    ;;
-esac
-
+export PULSE_PROP="media.role=video"
 export HOME="/home/castido_guest"
 export XDG_CONFIG_HOME="/home/castido_guest/.config"
 export XDG_CACHE_HOME="/home/castido_guest/.cache"
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 
-exec bash -c "exec $RAW_CMD"
+exec python3 - "$RAW_CMD" <<'PY_GUEST_EXEC'
+import os, shlex, sys
+
+raw = sys.argv[1]
+for bad in (';', '&', '|', '`', '$', '<', '>', '(', ')', '\n', '\r'):
+    if bad in raw:
+        sys.stderr.write(f"[KERNEL-GATE] Blocked unsafe shell char in guest command\n")
+        sys.exit(126)
+
+args = shlex.split(raw)
+if not args:
+    sys.exit(2)
+
+bin_base = os.path.basename(args[0])
+allowed = {'chromium', 'chromium-browser', 'google-chrome', 'brave-browser', 'firefox', 'mpv', 'vlc'}
+if bin_base not in allowed:
+    sys.stderr.write(f"[KERNEL-GATE] Blocked non-whitelisted guest binary: {bin_base}\n")
+    sys.exit(126)
+
+os.execvp(args[0], args)
+PY_GUEST_EXEC
 INNER_GUEST_RUN
 chmod 755 /usr/local/bin/castido-guest-run
 chown root:root /usr/local/bin/castido-guest-run

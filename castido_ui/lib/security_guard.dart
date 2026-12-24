@@ -19,11 +19,16 @@ class CastidoSecurityGuard {
     RegExp(r'\bInternetAddress\b'),
     RegExp(r'\bPlatform\.'),
     RegExp(r'\bexit\s*\('),
+    RegExp(r'dart:mirrors'),
+    RegExp(r'dart:js'),
+    RegExp(r'dart:html'),
   ];
 
   // Destructive OS commands blocked at launcher bridge
   static final List<RegExp> _blockedShellPatterns = [
     RegExp(r'rm\s+-rf'),
+    RegExp(r'rm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+/'),
+    RegExp(r'\bchmod\s+777\b'),
     RegExp(r'\bmkfs\b'),
     RegExp(r'\bdd\s+if='),
     RegExp(r':\(\)\s*\{'),

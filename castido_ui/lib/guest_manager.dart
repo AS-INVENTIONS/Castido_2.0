@@ -31,7 +31,7 @@ class CastidoGuestConfig {
     this.allowKeyboard = true,
     this.allowTouchpad = false,
     this.allowShareQr = true,
-    this.allowedApps = const ['YouTube', 'Browser', 'Media', 'Files', 'Facebook', 'Instagram'],
+    this.allowedApps = const ['YouTube', 'Browser', 'Media', 'Facebook', 'Instagram'],
   });
 
   Map<String, dynamic> toJson() => {
@@ -64,7 +64,7 @@ class CastidoGuestConfig {
       allowShareQr: j['allowShareQr'] != false,
       allowedApps: (j['allowedApps'] is List)
           ? (j['allowedApps'] as List).map((e) => e.toString()).toList()
-          : const ['YouTube', 'Browser', 'Media', 'Files', 'Facebook', 'Instagram'],
+          : const ['YouTube', 'Browser', 'Media', 'Facebook', 'Instagram'],
     );
   }
 }

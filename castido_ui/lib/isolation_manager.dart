@@ -183,6 +183,7 @@ class CastidoIsolationManager {
     } catch (_) {}
 
     final combined = '$comm $wmClass $name';
+    final identity = '$comm $wmClass';
 
     // 1. Strictly block genuine root/system privilege escalation windows permanently
     for (final bad in _blockedWindowTokens) {
@@ -191,27 +192,39 @@ class CastidoIsolationManager {
       }
     }
 
-    // 2. Strict Dynamic RBAC: If allowedApps list is specified, ANY unpermitted app is strictly BLOCKED!
+    // 2. Strict Dynamic RBAC: Match process/WM_CLASS identity (never window title spoofing!)
     if (allowedApps != null && allowedApps.isNotEmpty) {
+      final allowedLower = allowedApps.map((e) => e.trim().toLowerCase()).toSet();
+      if (!allowedLower.contains('terminal')) {
+        for (final t in const ['xfce4-terminal', 'gnome-terminal', 'konsole', 'alacritty', 'kitty', 'xterm', 'lxterminal']) {
+          if (identity.contains(t)) return 'blocked';
+        }
+      }
+      if (!allowedLower.contains('files')) {
+        for (final f in const ['thunar', 'nemo', 'nautilus', 'pcmanfm', 'dolphin']) {
+          if (identity.contains(f)) return 'blocked';
+        }
+      }
+
       final Map<String, List<String>> appAliases = {
         'youtube': ['youtube', 'chromium', 'firefox', 'chrome'],
         'browser': ['browser', 'chromium', 'firefox', 'chrome', 'brave'],
         'files': ['files', 'thunar', 'pcmanfm', 'nautilus', 'nemo', 'dolphin'],
-        'media': ['media', 'vlc', 'mpv', 'kodi'],
+        'media': ['media', 'vlc', 'mpv', 'celluloid', 'hypnotix', 'rhythmbox', 'kodi'],
         'terminal': ['terminal', 'xterm', 'konsole', 'alacritty', 'kitty'],
       };
 
       bool isPermitted = false;
-      for (final app in allowedApps) {
-        final clean = app.trim().toLowerCase();
-        if (combined.contains(clean)) {
+      for (final clean in allowedLower) {
+        if (clean.isEmpty) continue;
+        if (identity.contains(clean)) {
           isPermitted = true;
           break;
         }
         final aliases = appAliases[clean];
         if (aliases != null) {
           for (final al in aliases) {
-            if (combined.contains(al)) {
+            if (identity.contains(al)) {
               isPermitted = true;
               break;
             }
