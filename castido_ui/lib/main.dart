@@ -683,18 +683,26 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                         app['lockIcon'] == true)
                     ? false
                     : regCat.isNotEmpty;
+                final bool regAllowReplaceName = (app['replaceName'] == false ||
+                        app['allowNameReplace'] == false ||
+                        app['keepName'] == true ||
+                        app['lockName'] == true)
+                    ? false
+                    : regCat.isNotEmpty;
                 final bool regInstalled = regCmd.isNotEmpty &&
                     (regCmd.startsWith('__OPEN_') || regCmd.startsWith('http') || _isCommandInstalled(regCmd));
                 return <String, dynamic>{
                   'ref': refId,
                   'type': regType,
                   'name': regName,
+                  'originalName': regName,
                   'icon': regIcon,
                   'iconPath': resolvedPath,
                   'designerIconPath': resolvedPath,
                   'package': regPkg,
                   'category': regCat,
                   'replaceIcon': regAllowReplace,
+                  'replaceName': regAllowReplaceName,
                   'showInstallBadge': (app['showInstallBadge'] ?? themeShowInstallBadge) == true,
                   'installed': regInstalled,
                   'color': _parseColor(regColor, fallback: _accentColor),
@@ -726,6 +734,12 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                       app['lockIcon'] == true)
                   ? false
                   : true;
+              final bool replaceName = (app['replaceName'] == false ||
+                      app['allowNameReplace'] == false ||
+                      app['keepName'] == true ||
+                      app['lockName'] == true)
+                  ? false
+                  : true;
               final bool showBadge = (app['showInstallBadge'] ?? themeShowInstallBadge) == true;
               final String checkCmd = rawCmd.isNotEmpty ? rawCmd : (rawCat.isEmpty ? safePkg : '');
               final bool isInstalled = checkCmd.startsWith('__OPEN_') || checkCmd.startsWith('http') || _isCommandInstalled(checkCmd);
@@ -733,12 +747,14 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 'ref': '',
                 'type': appType,
                 'name': rawName,
+                'originalName': rawName,
                 'icon': rawIcon,
                 'iconPath': resolvedPath,
                 'designerIconPath': resolvedPath,
                 'package': safePkg,
                 'category': rawCat,
                 'replaceIcon': replaceIcon,
+                'replaceName': replaceName,
                 'showInstallBadge': showBadge,
                 'installed': isInstalled,
                 'color': _parseColor(app['color'], fallback: _accentColor),
@@ -2588,6 +2604,9 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         app['resolvedCmd'] = found.execCmd;
         app['resolvedAppName'] = found.name;
         app['installed'] = true;
+        if (app['replaceName'] != false) {
+          app['name'] = found.name;
+        }
         final bool allowReplace = (app['replaceIcon'] != false);
         final String foundIcon = (found.resolvedIconPath ?? '').trim();
         if (allowReplace && foundIcon.isNotEmpty && File(foundIcon).existsSync()) {
@@ -2602,6 +2621,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       }
     }
     if (changed && mounted) {
+      _styledIconCache.clear();
+      PaintingBinding.instance.imageCache.clear();
       setState(() {});
     }
   }
@@ -2614,7 +2635,8 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     final bool fromGuest = asGuest || _isRecentGuestPointer();
     if (fromGuest && cmd != '__OPEN_APPS__' && cmd != '__OPEN_SETTINGS__') {
       final appName = (app['name'] ?? '').toString();
-      if (!_guestManager.isAppAllowed(appName)) {
+      final origName = (app['originalName'] ?? appName).toString();
+      if (!_guestManager.isAppAllowed(appName) && !_guestManager.isAppAllowed(origName)) {
         _triggerPermissionDenied('App Not Permitted in Guest Mode: $appName');
         return;
       }
@@ -4167,12 +4189,20 @@ _requestOpenConsole(tab: 'guest');
                                 ),
                               ),
                             Expanded(
-                              child: ListView.separated(
-                                controller: _recentScrollCtrl,
-                                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 8),
-                                scrollDirection: Axis.horizontal,
-                                itemCount: _recentWindows.length,
-                                separatorBuilder: (_, __) => const SizedBox(width: 18),
+                              child: ShaderMask(
+                                shaderCallback: (Rect rect) => const LinearGradient(
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                  colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
+                                  stops: [0.0, 0.035, 0.965, 1.0],
+                                ).createShader(rect),
+                                blendMode: BlendMode.dstIn,
+                                child: ListView.separated(
+                                  controller: _recentScrollCtrl,
+                                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: _recentWindows.length,
+                                  separatorBuilder: (_, __) => const SizedBox(width: 18),
                                 itemBuilder: (_, idx) {
                             final w = _recentWindows[idx];
                             final id = w['id'] ?? '';
@@ -4300,22 +4330,11 @@ _requestOpenConsole(tab: 'guest');
                                                       snapFile,
                                                       key: ValueKey('snap_${id}_${snapFile.lastModifiedSync().millisecondsSinceEpoch}'),
                                                       fit: BoxFit.cover,
+                                                      filterQuality: FilterQuality.medium,
+                                                      isAntiAlias: true,
                                                       gaplessPlayback: true,
                                                       errorBuilder: (_, __, ___) => Center(
                                                         child: cardLogoWidget(44),
-                                                      ),
-                                                    ),
-                                                    Positioned(
-                                                      top: 8,
-                                                      left: 8,
-                                                      child: Container(
-                                                        padding: const EdgeInsets.all(5),
-                                                        decoration: BoxDecoration(
-                                                          shape: BoxShape.circle,
-                                                          color: const Color(0xDD060C18),
-                                                          border: Border.all(color: cardColor.withOpacity(0.85), width: 1.2),
-                                                        ),
-                                                        child: cardLogoWidget(18),
                                                       ),
                                                     ),
                                                     Positioned(
@@ -4405,6 +4424,7 @@ _requestOpenConsole(tab: 'guest');
                             );
                           },
                         ),
+                              ),
                             ),
                             if (_recentWindows.length > 3)
                               Padding(

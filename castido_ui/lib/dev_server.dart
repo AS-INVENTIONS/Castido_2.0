@@ -768,7 +768,7 @@ class CastidoDevServer {
             res.statusCode = HttpStatus.notFound;
           } else {
             res.headers.contentType = ContentType('image', 'png');
-            res.headers.set('Cache-Control', 'private, max-age=3600');
+            res.headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
             res.add(bytes);
           }
         }
