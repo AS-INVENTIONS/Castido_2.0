@@ -40,6 +40,90 @@ class CastidoAppsConfig {
 
 class CastidoAppsManager {
   static String? pendingAptPrefill;
+  static String? pendingAptAppName;
+  static String? pendingAptIconPath;
+  static String? pendingAptMessage;
+
+  static void clearPendingPrefill() {
+    pendingAptPrefill = null;
+    pendingAptAppName = null;
+    pendingAptIconPath = null;
+    pendingAptMessage = null;
+  }
+
+  static List<String> _expandCategoryAliases(String rawCategory) {
+    final t = rawCategory.trim().toLowerCase();
+    if (t.isEmpty) return const [];
+    const aliases = <String, List<String>>{
+      'media': ['audiovideo', 'video', 'player'],
+      'media player': ['audiovideo', 'video', 'player'],
+      'mediaplayer': ['audiovideo', 'video', 'player'],
+      'video': ['video', 'audiovideo', 'player'],
+      'video player': ['video', 'audiovideo', 'player'],
+      'movie': ['video', 'audiovideo', 'player'],
+      'music': ['audio', 'audiovideo', 'music'],
+      'audio': ['audio', 'audiovideo'],
+      'audio player': ['audio', 'audiovideo'],
+      'browser': ['webbrowser', 'network'],
+      'web': ['webbrowser', 'network'],
+      'web browser': ['webbrowser', 'network'],
+      'internet': ['webbrowser', 'network'],
+      'files': ['filemanager', 'system'],
+      'file manager': ['filemanager', 'system'],
+      'filemanager': ['filemanager', 'system'],
+      'terminal': ['terminalemulator', 'system'],
+      'console': ['terminalemulator', 'system'],
+      'shell': ['terminalemulator', 'system'],
+      'office': ['office'],
+      'docs': ['office'],
+      'documents': ['office'],
+      'game': ['game'],
+      'games': ['game'],
+      'graphics': ['graphics'],
+      'photo': ['graphics'],
+      'image': ['graphics'],
+      'settings': ['settings'],
+      'preferences': ['settings'],
+    };
+    return aliases[t] ?? [t];
+  }
+
+  static String? defaultPackageForCategory(String rawCategory) {
+    final t = rawCategory.trim().toLowerCase();
+    if (t.isEmpty) return null;
+    if (t.contains('media') || t.contains('video') || t == 'audiovideo' || t == 'movie') return 'vlc';
+    if (t.contains('audio') || t.contains('music')) return 'vlc';
+    if (t.contains('browser') || t == 'web' || t == 'webbrowser' || t == 'internet') return 'chromium';
+    if (t.contains('file')) return 'thunar';
+    if (t.contains('terminal') || t == 'console' || t == 'shell') return 'xfce4-terminal';
+    if (t.contains('graphic') || t.contains('photo') || t.contains('image')) return 'gimp';
+    if (t.contains('office') || t.contains('doc')) return 'libreoffice';
+    return null;
+  }
+
+  /// Method 2: Generic XDG .desktop Category auto-discovery with alias matching.
+  static Future<CastidoInstalledApp?> findFirstInstalledByCategory(String category) async {
+    final targets = _expandCategoryAliases(category);
+    if (targets.isEmpty) return null;
+    try {
+      final apps = await scanDesktopAppsAsync();
+      for (final target in targets) {
+        for (final a in apps) {
+          final cats = a.categories.toLowerCase();
+          if (cats.contains(target) &&
+              (target != 'audiovideo' || cats.contains('player') || cats.contains('video'))) {
+            return a;
+          }
+        }
+      }
+      for (final target in targets) {
+        for (final a in apps) {
+          if (a.categories.toLowerCase().contains(target)) return a;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
 
   /// Ethical, multi-purpose Built-in OS App Registry (NO movie-only / haram defaults).
   /// Theme designers can simply write {"ref": "youtube"} without bundling icons or package names.
@@ -412,15 +496,45 @@ class _CastidoAppsTabState extends State<CastidoAppsTab> {
   List<CastidoToolItem> _storeTools = [];
   late CastidoToolsConfig _toolsCfg;
   String? _busyToolId;
+  String? _pendingBannerPkg;
+  String? _pendingBannerName;
+  String? _pendingBannerIcon;
+  String? _pendingBannerMsg;
+
+  void _consumePendingPrefill() {
+    if (widget.isGuestSession) {
+      CastidoAppsManager.clearPendingPrefill();
+      _pendingBannerPkg = null;
+      _pendingBannerName = null;
+      _pendingBannerIcon = null;
+      _pendingBannerMsg = null;
+      return;
+    }
+    final pkg = CastidoAppsManager.pendingAptPrefill;
+    if (pkg != null && pkg.trim().isNotEmpty) {
+      _aptCtrl.text = pkg.trim();
+      _pendingBannerPkg = pkg.trim();
+      _pendingBannerName = (CastidoAppsManager.pendingAptAppName ?? pkg).trim();
+      _pendingBannerIcon = CastidoAppsManager.pendingAptIconPath;
+      _pendingBannerMsg = CastidoAppsManager.pendingAptMessage;
+      _activeSubTab = 'installed';
+      CastidoAppsManager.clearPendingPrefill();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    if (CastidoAppsManager.pendingAptPrefill != null) {
-      _aptCtrl.text = CastidoAppsManager.pendingAptPrefill!;
-      CastidoAppsManager.pendingAptPrefill = null;
-    }
+    _consumePendingPrefill();
     _reload();
+  }
+
+  @override
+  void didUpdateWidget(covariant CastidoAppsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (CastidoAppsManager.pendingAptPrefill != null || widget.isGuestSession) {
+      _consumePendingPrefill();
+    }
   }
 
   @override
@@ -725,6 +839,10 @@ Categories=Utility;
   }
 
   Future<void> _installApt() async {
+    if (widget.isGuestSession) {
+      _toast('Permission denied: Guest cannot install packages');
+      return;
+    }
     final pkg = _aptCtrl.text.trim();
     if (!RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9.+\-]+$').hasMatch(pkg)) {
       _toast('Enter a valid package name (e.g. vlc, htop)');
@@ -732,12 +850,29 @@ Categories=Utility;
     }
     setState(() => _busy = true);
     CastidoLogger.info('Installing package via apt: $pkg');
-    final res = await Process.run('pkexec', ['apt-get', 'install', '-y', pkg]);
+    final res = await Process.run('pkexec', [
+      'sh',
+      '-c',
+      'apt-get install -y "\$1" || (apt-get update && apt-get install -y "\$1")',
+      '_',
+      pkg,
+    ]);
     if (mounted) {
-      setState(() => _busy = false);
-      if (res.exitCode == 0) _aptCtrl.clear();
+      setState(() {
+        _busy = false;
+        if (res.exitCode == 0) {
+          _aptCtrl.clear();
+          if (_pendingBannerPkg == pkg) {
+            _pendingBannerPkg = null;
+            _pendingBannerName = null;
+            _pendingBannerIcon = null;
+            _pendingBannerMsg = null;
+          }
+        }
+      });
       CastidoAppsManager.invalidateCache();
       _reload(forceRefresh: true);
+      if (res.exitCode == 0) widget.onAppsChanged();
       _toast(res.exitCode == 0 ? 'Installed $pkg!' : 'Failed to install $pkg');
     }
   }
@@ -986,6 +1121,77 @@ Categories=Utility;
           ],
         ),
         const SizedBox(height: 12),
+
+        if (!widget.isGuestSession && _pendingBannerPkg != null) ...[
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0F1A2E),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: widget.accentColor.withOpacity(0.55), width: 1.4),
+            ),
+            child: Row(
+              children: [
+                if (_pendingBannerIcon != null &&
+                    _pendingBannerIcon!.isNotEmpty &&
+                    File(_pendingBannerIcon!).existsSync())
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(File(_pendingBannerIcon!), width: 42, height: 42, fit: BoxFit.contain),
+                  )
+                else
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: widget.accentColor.withOpacity(0.16),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(Icons.downloading_rounded, color: widget.accentColor, size: 24),
+                  ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Install ${_pendingBannerName ?? _pendingBannerPkg} (${_pendingBannerPkg!})',
+                        style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        _pendingBannerMsg ?? 'Package is ready for 1-click installation.',
+                        style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : () => setState(() => _pendingBannerPkg = null),
+                  child: const Text('Dismiss', style: TextStyle(color: Colors.white54, fontSize: 11.5)),
+                ),
+                const SizedBox(width: 6),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: widget.accentColor,
+                    foregroundColor: const Color(0xFF04101F),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  ),
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          _aptCtrl.text = _pendingBannerPkg!;
+                          _installApt();
+                        },
+                  icon: Icon(_busy ? Icons.hourglass_top_rounded : Icons.download_rounded, size: 16),
+                  label: Text(_busy ? 'Installing...' : 'Install Now', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+        ],
 
         if (_cfg.hiddenFromHome.isNotEmpty) ...[
           Wrap(

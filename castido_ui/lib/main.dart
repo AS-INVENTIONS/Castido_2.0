@@ -661,6 +661,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
             _iconOpacity = 1.0;
           }
 
+          final bool themeShowInstallBadge = (data['showInstallBadge'] == true);
           if (data['apps'] != null) {
             _apps = (data['apps'] as List).whereType<Map>().map((app) {
               final String refId = (app['ref'] ?? '').toString().trim().toLowerCase();
@@ -675,13 +676,19 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 final String regType = reg['type'] ?? 'apt';
                 final String regColor = reg['color'] ?? '';
                 final String resolvedPath = _autoResolveBrandIcon(regName, regIcon, regCmd);
+                final bool regInstalled = regCmd.startsWith('__OPEN_') || regCmd.startsWith('http') || _isCommandInstalled(regCmd);
                 return <String, dynamic>{
                   'ref': refId,
                   'type': regType,
                   'name': regName,
                   'icon': regIcon,
                   'iconPath': resolvedPath,
+                  'designerIconPath': resolvedPath,
                   'package': regPkg,
+                  'category': reg['category'] ?? '',
+                  'replaceIcon': false,
+                  'showInstallBadge': (app['showInstallBadge'] ?? themeShowInstallBadge) == true,
+                  'installed': regInstalled,
                   'color': _parseColor(regColor, fallback: _accentColor),
                   'cmd': regCmd,
                 };
@@ -690,6 +697,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
               final String rawName = (app['name'] ?? 'App').toString();
               final String rawIcon = (app['icon'] ?? 'play').toString();
               final String rawCmd = (app['command'] ?? '').toString();
+              final String rawCat = (app['category'] ?? '').toString().trim();
               final String rawImg = (app['iconImage'] ?? app['iconPath'] ?? '').toString().trim();
               String resolvedPath = '';
               if (rawImg.startsWith('http://') || rawImg.startsWith('https://')) {
@@ -700,16 +708,31 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 resolvedPath = _autoResolveBrandIcon(rawName, rawIcon, rawCmd);
               }
               final String rawPkg = (app['packageName'] ?? app['package'] ?? '').toString().trim();
-              final String safePkg = CastidoAppsManager.sanitizePackageName(rawPkg) ??
-                  (CastidoAppsManager.sanitizePackageName(rawName.split(' ').first) ?? '');
+              final String? explicitPkg = CastidoAppsManager.sanitizePackageName(rawPkg);
+              final String safePkg = explicitPkg ??
+                  (rawCat.isEmpty ? (CastidoAppsManager.sanitizePackageName(rawName.split(' ').first) ?? '') : '');
               final String appType = (app['type'] ?? 'apt').toString().trim().toLowerCase();
+              final bool replaceIcon = (app['replaceIcon'] == false ||
+                      app['allowIconReplace'] == false ||
+                      app['keepIcon'] == true ||
+                      app['lockIcon'] == true)
+                  ? false
+                  : true;
+              final bool showBadge = (app['showInstallBadge'] ?? themeShowInstallBadge) == true;
+              final String checkCmd = rawCmd.isNotEmpty ? rawCmd : (rawCat.isEmpty ? safePkg : '');
+              final bool isInstalled = checkCmd.startsWith('__OPEN_') || checkCmd.startsWith('http') || _isCommandInstalled(checkCmd);
               return <String, dynamic>{
                 'ref': '',
                 'type': appType,
                 'name': rawName,
                 'icon': rawIcon,
                 'iconPath': resolvedPath,
+                'designerIconPath': resolvedPath,
                 'package': safePkg,
+                'category': rawCat,
+                'replaceIcon': replaceIcon,
+                'showInstallBadge': showBadge,
+                'installed': isInstalled,
                 'color': _parseColor(app['color'], fallback: _accentColor),
                 'cmd': rawCmd,
               };
@@ -731,12 +754,18 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
                 'name': pName,
                 'icon': p['icon'] ?? 'apps',
                 'iconPath': pIconPath,
+                'designerIconPath': pIconPath,
                 'package': (p['package'] ?? pName).toString().toLowerCase().trim(),
+                'category': '',
+                'replaceIcon': false,
+                'showInstallBadge': false,
+                'installed': true,
                 'color': _accentColor,
                 'cmd': p['command'] ?? '',
               });
             }
           }
+          Future.microtask(_resolveMethod2CategoryApps);
 
           // Parse Theme Settings Schema & saved User Prefs
           final List<Map<String, dynamic>> parsedSchema = [];
@@ -2520,8 +2549,50 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     return false;
   }
 
-  void _launchApp(Map<String, dynamic> app, {bool asGuest = false}) {
+  Future<void> _resolveMethod2CategoryApps() async {
+    bool changed = false;
+    for (final app in _apps) {
+      final String cat = (app['category'] ?? '').toString().trim();
+      if (cat.isEmpty) continue;
+      final String cmd = (app['cmd'] ?? '').toString().trim();
+      final bool alreadyInstalled = cmd.isNotEmpty &&
+          (cmd.startsWith('http') || cmd.startsWith('__OPEN_') || _isCommandInstalled(cmd));
+      if (alreadyInstalled) {
+        if (app['installed'] != true) {
+          app['installed'] = true;
+          changed = true;
+        }
+        continue;
+      }
+      final found = await CastidoAppsManager.findFirstInstalledByCategory(cat);
+      if (!mounted) return;
+      if (found != null && found.execCmd.trim().isNotEmpty) {
+        app['resolvedCmd'] = found.execCmd;
+        app['resolvedAppName'] = found.name;
+        app['installed'] = true;
+        final bool allowReplace = (app['replaceIcon'] != false);
+        final String foundIcon = (found.resolvedIconPath ?? '').trim();
+        if (allowReplace && foundIcon.isNotEmpty && File(foundIcon).existsSync()) {
+          app['iconPath'] = foundIcon;
+        } else {
+          app['iconPath'] = (app['designerIconPath'] ?? app['iconPath'] ?? '').toString();
+        }
+        changed = true;
+      } else if (app['installed'] != false) {
+        app['installed'] = false;
+        changed = true;
+      }
+    }
+    if (changed && mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _launchApp(Map<String, dynamic> app, {bool asGuest = false}) async {
     final cmd = (app['cmd'] ?? '').toString().trim();
+    final resolvedCmd = (app['resolvedCmd'] ?? '').toString().trim();
+    final String rawCat = (app['category'] ?? '').toString().trim();
+    final String pkg = (app['package'] ?? '').toString().trim();
     final bool fromGuest = asGuest || _isRecentGuestPointer();
     if (fromGuest && cmd != '__OPEN_APPS__' && cmd != '__OPEN_SETTINGS__') {
       final appName = (app['name'] ?? '').toString();
@@ -2539,34 +2610,88 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       return;
     }
 
-    if (cmd.isNotEmpty) {
-      // Smart App-Install Rule: If app is not installed, pre-fill validated package in App Store!
-      if (!cmd.startsWith('http') && !_isCommandInstalled(cmd)) {
-        final String appType = (app['type'] ?? 'apt').toString().toLowerCase();
-        final String rawCandidate = appType == 'webapp'
-            ? ((app['package'] ?? '').toString().trim().isNotEmpty
-                ? app['package'].toString()
-                : 'chromium')
-            : (app['package'] ?? app['name'] ?? '').toString().split(' ').first;
-        final String? safePkg = CastidoAppsManager.sanitizePackageName(rawCandidate);
-        if (safePkg != null) {
-          CastidoAppsManager.pendingAptPrefill = safePkg;
-          CastidoLogger.warn('App not installed: ${app['name']}, pre-filling apt with: $safePkg');
-          _notify(appType == 'webapp'
-              ? "${app['name']} needs a browser ($safePkg). Opening App Store..."
-              : "${app['name']} is not installed. Opening App Store...");
-        } else {
-          CastidoLogger.warn('Invalid package name rejected for ${app['name']}: $rawCandidate');
-          _notify("${app['name']} is not installed. Enter package name in Apps tab.");
+    String launchCmd = '';
+    if (cmd.isNotEmpty && (cmd.startsWith('http') || _isCommandInstalled(cmd))) {
+      launchCmd = cmd;
+    } else if (resolvedCmd.isNotEmpty && _isCommandInstalled(resolvedCmd)) {
+      launchCmd = resolvedCmd;
+    } else if (cmd.isNotEmpty) {
+      launchCmd = cmd;
+    } else if (rawCat.isEmpty && pkg.isNotEmpty) {
+      launchCmd = pkg;
+    }
+
+    if (launchCmd.isNotEmpty && (launchCmd.startsWith('http') || _isCommandInstalled(launchCmd))) {
+      _safeRunShell(launchCmd, pauseMedia: true, asGuest: fromGuest);
+      final label = (app['resolvedAppName'] ?? app['name'] ?? 'App').toString();
+      _notify("Launching $label...");
+      return;
+    }
+
+    if (rawCat.isNotEmpty) {
+      final found = await CastidoAppsManager.findFirstInstalledByCategory(rawCat);
+      if (!mounted) return;
+      if (found != null && found.execCmd.trim().isNotEmpty) {
+        app['resolvedCmd'] = found.execCmd;
+        app['resolvedAppName'] = found.name;
+        app['installed'] = true;
+        final bool allowReplace = (app['replaceIcon'] != false);
+        final String foundIcon = (found.resolvedIconPath ?? '').trim();
+        if (allowReplace && foundIcon.isNotEmpty && File(foundIcon).existsSync()) {
+          app['iconPath'] = foundIcon;
         }
-        _requestOpenConsole(tab: 'apps', asGuest: fromGuest);
+        setState(() {});
+        _safeRunShell(found.execCmd, pauseMedia: true, asGuest: fromGuest);
+        _notify("Launching ${found.name}...");
         return;
       }
-      _safeRunShell(cmd, pauseMedia: true, asGuest: fromGuest);
-      _notify("Launching ${app['name']}...");
-    } else {
-      _requestOpenConsole(tab: 'apps', asGuest: fromGuest);
+      if (fromGuest) {
+        _triggerPermissionDenied("${app['name']} is not installed (Ask TV Owner to install)");
+        return;
+      }
+      final String? safePkg = (pkg.isNotEmpty ? CastidoAppsManager.sanitizePackageName(pkg) : null) ??
+          CastidoAppsManager.defaultPackageForCategory(rawCat);
+      if (safePkg != null) {
+        CastidoAppsManager.pendingAptPrefill = safePkg;
+        CastidoAppsManager.pendingAptAppName = (app['name'] ?? safePkg).toString();
+        CastidoAppsManager.pendingAptIconPath = (app['iconPath'] ?? '').toString();
+        CastidoAppsManager.pendingAptMessage = 'No app installed for category "$rawCat". Install $safePkg?';
+        _notify("No $rawCat app installed. Opening App Installer ($safePkg)...");
+      } else {
+        CastidoAppsManager.clearPendingPrefill();
+        _notify("No app installed for category \"$rawCat\". Install one from Apps tab.");
+      }
+      _requestOpenConsole(tab: 'apps', asGuest: false);
+      return;
     }
+
+    if (fromGuest) {
+      _triggerPermissionDenied("${app['name']} is not installed (Ask TV Owner to install)");
+      return;
+    }
+
+    final String appType = (app['type'] ?? 'apt').toString().toLowerCase();
+    final String rawCandidate = appType == 'webapp'
+        ? (pkg.isNotEmpty ? pkg : 'chromium')
+        : (pkg.isNotEmpty ? pkg : (app['name'] ?? '').toString().split(' ').first);
+    final String? safePkg = CastidoAppsManager.sanitizePackageName(rawCandidate);
+    if (safePkg != null) {
+      CastidoAppsManager.pendingAptPrefill = safePkg;
+      CastidoAppsManager.pendingAptAppName = (app['name'] ?? safePkg).toString();
+      CastidoAppsManager.pendingAptIconPath = (app['iconPath'] ?? '').toString();
+      CastidoAppsManager.pendingAptMessage = appType == 'webapp'
+          ? "${app['name']} needs a browser ($safePkg)."
+          : "${app['name']} ($safePkg) is not installed yet.";
+      CastidoLogger.warn('App not installed: ${app['name']}, pre-filling apt with: $safePkg');
+      _notify(appType == 'webapp'
+          ? "${app['name']} needs a browser ($safePkg). Opening App Installer..."
+          : "${app['name']} is not installed. Opening App Installer...");
+    } else {
+      CastidoAppsManager.clearPendingPrefill();
+      CastidoLogger.warn('Invalid package name rejected for ${app['name']}: $rawCandidate');
+      _notify("${app['name']} is not installed. Enter package name in Apps tab.");
+    }
+    _requestOpenConsole(tab: 'apps', asGuest: false);
   }
 
   double _evalMathExpr(String expr, Map<String, double> vars) {
@@ -2983,6 +3108,32 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
     return '';
   }
 
+  Widget _wrapOptionalInstallBadge(Widget child, Map<String, dynamic> app) {
+    if (app['showInstallBadge'] != true || app['installed'] != false) {
+      return child;
+    }
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        child,
+        Positioned(
+          right: 2,
+          bottom: 2,
+          child: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: const Color(0xE6040A16),
+              shape: BoxShape.circle,
+              border: Border.all(color: _accentColor, width: 1.2),
+            ),
+            child: Icon(Icons.download_rounded, size: 12, color: _accentColor),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildAppIconContent(Map<String, dynamic> app, double currentSize) {
     final String iconPath = (app['iconPath'] ?? '').toString().trim();
     Widget fallback = Icon(
@@ -3010,7 +3161,7 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
         errorBuilder: (_, __, ___) => fallback,
       );
     } else {
-      return fallback;
+      return _wrapOptionalInstallBadge(fallback, app);
     }
     final Color refBg = _sampledLogoBgColor ??
         (_gradientColors.isNotEmpty ? _gradientColors.first : _bgColor);
@@ -3038,12 +3189,13 @@ class _CastidoHomeScreenState extends State<CastidoHomeScreen> with WidgetsBindi
       themed = Opacity(opacity: _iconOpacity, child: themed);
     }
 
-    return _cardShape == 'circle'
+    final Widget clipped = _cardShape == 'circle'
         ? ClipOval(child: themed)
         : ClipRRect(
             borderRadius: BorderRadius.circular((_cardRadius - 2).clamp(0.0, 99.0)),
             child: themed,
           );
+    return _wrapOptionalInstallBadge(clipped, app);
   }
 
   IconData _getIconData(String? iconName) {
