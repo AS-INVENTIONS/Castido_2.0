@@ -143,6 +143,23 @@
         "CANVAS",
         "ORBIT"
       ]
+    },
+    {
+      "id": "default_test_2",
+      "name": "default test 2",
+      "author": "AS-INVENTIONS",
+      "version": "1.0",
+      "description": "Active system theme snapshot (default test 2) from Castido 2.0 Mimic.",
+      "type": "zip",
+      "downloadUrl": "https://raw.githubusercontent.com/AS-INVENTIONS/Castido_2.0/main/store/bundles/default_test_2.zip",
+      "previewUrl": "",
+      "accentColor": "#00A3FF",
+      "tags": [
+        "TEST",
+        "GLASS",
+        "WAVE",
+        "ZIP"
+      ]
     }
   ]
 }
